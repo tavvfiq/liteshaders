@@ -9,3 +9,4 @@ build_*.log
 .cache/
 .buildlock/
 __pycache__/
+third_party/

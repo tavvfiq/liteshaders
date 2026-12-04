@@ -1,0 +1,151 @@
+{
+  "comment": "NVIDIA SDK pins: DLSS SDK v310.9.16, NVAPI R620 commit 51e5aae4, Streamline v2.14.16. Regenerate hashes only with tools/fetch_nvidia.py --pin and record it in DECISIONS.",
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx.h",
+      "sha256": "dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_defs.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_defs.h",
+      "sha256": "ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_defs_dlssd.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_defs_dlssd.h",
+      "sha256": "2e97fe1595b1334f71b51724f2cb67496e8c296a7a2eec5606da53055882e716"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_defs_dlssg.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_defs_dlssg.h",
+      "sha256": "c29765ab9e0125f9d724ae9811cc2abe03738d17486ec8eee80d78a1504549e1"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_defs_vk.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_defs_vk.h",
+      "sha256": "0a24d0861ace7d6b9362a67b7f08bea1b33ea123c5ce730b19133de8a891d031"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers.h",
+      "sha256": "5bcbadfe7478b802cf6d3aca4dc5ddd7d0889b99726e69c63f9e9bd555f44471"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_d3d.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_d3d.h",
+      "sha256": "ec75224f36ed6580baaf250fa83620405ad81a1d98c2c436654a0c9cf6a6b8ba"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_dlssd.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_dlssd.h",
+      "sha256": "a25fdda925b479dfe869593aeba311ef08793da54e0391f2fe2fe756cbef5532"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_dlssd_d3d.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_dlssd_d3d.h",
+      "sha256": "6df9d02c6f47feee3afc8d12340a9f554a7ddce4ddacb1b6a13a42b26c2c6293"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_dlssg.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_dlssg.h",
+      "sha256": "6881d21419c40c78ec948b326902ece09fc112b0223144d51c4905f3fced7a1f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_dlssg_d3d.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_dlssg_d3d.h",
+      "sha256": "6335ebcb95de39a361e87fe0257d6ce0723e5d8deaa15db3b35afacf2b3f4220"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_params.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_params.h",
+      "sha256": "943bc8cc5cdae03b6303016fbad3183636f2335ae27a2d18776798c3b4efabbc"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_params_dlssd.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_params_dlssd.h",
+      "sha256": "d41e3ba8f1d72583b55273092c99bf426dc4a0d46de827229e25d5b1325a370e"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_params_dlssg.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_params_dlssg.h",
+      "sha256": "c24fa5aa68ffa2808c828b75cfa32843f1606f80a145f84055ac450d7e6c74ad"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_loader.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_loader.h",
+      "sha256": "abdf5f66a692620538357d29fdf78e3e2a677ee8140b7a638962ecb766585e75"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib",
+      "dest": "third_party/nvidia/dlss/lib/nvsdk_ngx_d.lib",
+      "sha256": "bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Windows_x86_64/rel/nvngx_dlss.dll",
+      "dest": "third_party/nvidia/dlss/bin/nvngx_dlss.dll",
+      "sha256": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/LICENSE.txt",
+      "dest": "third_party/nvidia/dlss/LICENSE.txt",
+      "sha256": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h",
+      "dest": "third_party/nvidia/nvapi/nvapi.h",
+      "sha256": "9f301d0b362a017143d833ccb64d55b2d9cbd6a5c9705c11032c1d74335a6858"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_common.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_common.h",
+      "sha256": "06ad8425f599025043fd8acb9ac35ab41b4f25dd314edd5ededed14f93884dde"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_d3dext.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_d3dext.h",
+      "sha256": "2322db28a2f7384ff6df6fd1110b48e99660fa29956a2cbcd28a9d7157017e1a"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_salend.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_salend.h",
+      "sha256": "92017f8e26f585601f4eaac475fa9e542eaa2f99a80e376dde52f2f73ab18e67"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_salstart.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_salstart.h",
+      "sha256": "9db770e52947b33d68b0c1f17bc21edd9d736b824ccecee2c5c527d48a89be93"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_sli.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_sli.h",
+      "sha256": "2a9c75faecb32bc7a5237a4b83cc28a6a488c75493e44bf28688abf3fec01a34"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_stereo.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_stereo.h",
+      "sha256": "bd6fe69136cff36c73a9967a7cef37186791d9b7c3eb3ae7ac61b4efa628325b"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi_lite_surround.h",
+      "dest": "third_party/nvidia/nvapi/nvapi_lite_surround.h",
+      "sha256": "197ad1e4762b2243904b0a13418747436ae70e4824099bf56be4804c4c29956f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/amd64/nvapi64.lib",
+      "dest": "third_party/nvidia/nvapi/lib/nvapi64.lib",
+      "sha256": "2c595daa4acbaf2ba7b6d762464184cbbe181473f64e840ff85ae492dadc590b"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/NVIDIA/nvapi/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/License.txt",
+      "dest": "third_party/nvidia/nvapi/License.txt",
+      "sha256": "84726b60c17fe0f71f92a6c074c3d4087370886eba5d21ccc4ec55db37d6c8ba"
+    },
+    {
+      "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+      "dest": "third_party/nvidia/streamline/streamline-sdk-v2.14.16.zip",
+      "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
+      "extract": "third_party/nvidia/streamline/sdk"
+    }
+  ]
+}
