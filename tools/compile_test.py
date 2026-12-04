@@ -497,6 +497,7 @@ CS_CASES = {
     "LiteShaders/ERAO/ERAOResolveCS.hlsl": [["COMPUTESHADER"]],
     # ERGIVolume.cpp: PostProcess::CompileCS without defines (ENABLE_LL guards the shared includes)
     "LiteShaders/ERGI/ERGIInjectCS.hlsl": [[], ["ENABLE_LL"]],
+    "LiteShaders/ERGI/ERGIDynamicCS.hlsl": [[], ["ENABLE_LL"]],
     "LightLimitFix/ClusterBuildingCS.hlsl": [[]],  # LightLimitFix.cpp, no defines
     # Deferred.cpp composite: COMPUTESHADER (Bottled Util::CompileShader), ENABLE_LL under Linear Lighting, TERRAIN_BLENDING
     # when the depth view is R32_FLOAT (Reverse-Z mirror); never REVERSE_Z (forward depth + PerFrame); LS_SSGI while SSGI runs

@@ -116,6 +116,17 @@ def select_static_lights(lights, vmin, vmax):
     return cand[:MAX_STATIC_LIGHTS], max(0, len(cand) - MAX_STATIC_LIGHTS)
 
 
+MAX_DYNAMIC_LIGHTS = 16
+
+
+def select_dynamic_lights(lights, eye):
+    """Moving-light volume: lights flagged GI-dynamic (not disabled / lightning, fade > 0), nearest to the eye first, at
+    most 16; returns (uploaded, dropped). The 64-unit volume is rebuilt every frame, so no brightness ranking."""
+    cand = [l for l in lights if l["flags"] & FLAG_GI_DYNAMIC and not l["flags"] & (FLAG_DISABLED | FLAG_LIGHTNING) and l["fade"] > 0.0]
+    cand.sort(key=lambda l: math.dist(l["pos"], eye))
+    return cand[:MAX_DYNAMIC_LIGHTS], max(0, len(cand) - MAX_DYNAMIC_LIGHTS)
+
+
 def texel_world_cell(texel, origin, dims):
     """World cell held by a texel of the toroidal volume whose min corner is world cell `origin`."""
     return tuple(o + (t - o) % d for t, o, d in zip(texel, origin, dims))
@@ -256,6 +267,17 @@ def test_point_injection():
     assert abs(eval_sh(flat[0], (-1.0, 0.0, 0.0)) - eval_sh(flat[0], (1.0, 0.0, 0.0))) < 1e-9  # pure ambient
     assert sh[2] == (0.0, 0.0, 0.0, 0.0)  # blue channel of an orange light
     assert inject_point(light, (300.0, 0.0, 0.0), 1.0, 0.0)[0] == (0.0, 0.0, 0.0, 0.0)  # beyond the radius
+
+
+def test_dynamic_select():
+    eye = (100.0, 200.0, 0.0)
+    moving = [dict(make_light(i, (eye[0] + 10.0 * (20 - i), eye[1], eye[2]), 100.0, 1.0), flags=FLAG_GI_DYNAMIC) for i in range(20)]
+    static = [make_light(100 + i, eye, 100.0, 50.0) for i in range(5)]  # brighter and nearer, but static
+    off = dict(make_light(200, eye, 100.0, 1.0), flags=FLAG_GI_DYNAMIC | FLAG_DISABLED)
+    up, dropped = select_dynamic_lights(moving + static + [off], eye)
+    assert len(up) == 16 and dropped == 4
+    assert sorted(l["id"] for l in up) == list(range(4, 20))  # the 16 nearest (ids 4..19 sit 160..10 units away)
+    assert math.dist(up[0]["pos"], eye) <= math.dist(up[-1]["pos"], eye)  # nearest first
 
 
 def main():

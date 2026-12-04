@@ -5,6 +5,8 @@
 // otherwise. The value is one bounce of every static light near the cell as L1 SH per colour channel.
 // Why: point lights bounce off the walls and floors around them; the PS reads this instead of a flat ambient.
 // Reference: tools/test_er_gi_rooms.py (texel_world_cell, cell_update, portal_gate, inject_point).
+// LS_ERGI_DYNAMIC (ERGIDynamicCS.hlsl): the 64 x 64 x 32 moving-light volume, 64-unit cells, every texel rewritten every
+// frame from at most 16 moving lights (no slices, no blend: those lights move).
 // Positions here are relative to the volume's min corner (world cell Origin x cell size), against float precision
 // far from the world origin.
 
@@ -57,7 +59,11 @@ RWTexture3D<float4> VolumeR : register(u0);
 RWTexture3D<float4> VolumeG : register(u1);
 RWTexture3D<float4> VolumeB : register(u2);
 
+#if defined(LS_ERGI_DYNAMIC)
+static const int3 Dims = int3(64, 64, 32);
+#else
 static const int3 Dims = int3(128, 128, 64);
+#endif
 static const uint PortalStrictFlag = 1u << 0;
 
 // Room bits of the boxes containing p (tools/test_er_gi_rooms.py obb_contains).
@@ -84,7 +90,11 @@ uint4 RoomMask(float3 p)
 	const int3 t = int3(tid);
 	// positive modulo in uint (|Origin| stays far below 4096 volumes = 16M units)
 	const int3 w = Origin.xyz + int3(uint3(t - Origin.xyz + Dims * 4096) % uint3(Dims));
+#if defined(LS_ERGI_DYNAMIC)
+	const bool write = true;
+#else
 	const bool write = OldOrigin.w != 0 || any(w < OldOrigin.xyz) || any(w >= OldOrigin.xyz + Dims);
+#endif
 	const uint slices = max((uint)Params.w, 1u);
 	if (!write && (tid.z % slices) != ((uint)Origin.w % slices))
 		return;
