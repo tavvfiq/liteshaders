@@ -64,6 +64,24 @@ namespace
 
 	TemporalHost::ResolveFn g_resolver = nullptr;  // set by the resolver's FrameBoundary (render thread)
 
+	// resolver jitter: Bottled GetJitterPhaseCount / Halton / GetJitterOffset (Upscaling.cpp:1012-1038), which Bottled
+	// writes into projectionPosScale for DLSS / DLAA too (:1077-1082); tools/test_dlss_math.py jitter_offset
+	constexpr int kJitterPhases = 8;  // phase_count at native resolution (DLAA)
+	float Halton(int a_index, int a_base)
+	{
+		float f = 1.0f, r = 0.0f;
+		for (int i = a_index; i > 0; i /= a_base) {
+			f /= static_cast<float>(a_base);
+			r += f * static_cast<float>(i % a_base);
+		}
+		return r;
+	}
+	std::pair<float, float> JitterOffset(std::uint32_t a_index, int a_phases)
+	{
+		const int i = static_cast<int>(a_index % static_cast<std::uint32_t>(a_phases)) + 1;
+		return { Halton(i, 2) - 0.5f, Halton(i, 3) - 0.5f };
+	}
+
 	bool MenuOpen(std::string_view a_menu)
 	{
 		auto* ui = RE::UI::GetSingleton();
@@ -257,6 +275,7 @@ public:
 			throw std::runtime_error("MenuManager::DrawInterfaceStart detour refused (see log)");
 		hook::CallSite<Main_UpdateJitter>("[ERTemporalAA] Main::UpdateJitter", jitterSite);
 		hook::CallSite<Main_PostProcessing>("[ERTemporalAA] Main_PostProcessing", postSite);
+		hooksInstalled = true;
 		logger::info("[{}] hooks installed; MenuManager::DrawInterfaceStart detour at base+{:#x}", Id(), menuDraw - base);
 	}
 
@@ -292,28 +311,31 @@ public:
 	}
 
 	// ---- Main_PostProcessing, before the image-space chain (vanilla TAA, ISHDR): resolve kMAIN in place ----
-	void Resolve()
+	// true = the vanilla TAA resolve must stay off (we or the resolver handled this call); false = nothing resolved a
+	// frame that needed it (resolver failed with ER TAA off, targets missing): vanilla TAA resolves it instead of the
+	// raw jittered image reaching the screen (0.29.0 review)
+	bool Resolve()
 	{
 		if (SharedData::permutation.RenderToUI || frame == lastFrame || SharedData::CameraAge() > SharedData::kMaxPostCameraAge)
-			return;  // a menu 3D render, a second call this frame, or no main-world camera lately (PostProcess::Run's test)
+			return true;  // a menu 3D render, a second call this frame, or no main-world camera lately (unchanged: skipped)
 		if (g_resolver && ResolveExternal())
-			return;
+			return true;
 		if (!enabled)
-			return;  // plumbing kept on for a resolver that did not resolve this frame: nothing of ours to run
+			return false;  // plumbing kept on for a resolver that did not resolve this frame: nothing of ours to run
 		const auto main = D3D::GetTarget(RE::RENDER_TARGETS::kMAIN);
 		const auto motion = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
 		const auto mask = D3D::GetTarget(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK);
 		auto*      depth = D3D::DepthSRV();
 		if (!main.texture || !main.srv || !motion.texture || !motion.srv || !depth) {
 			status = "engine targets missing (kMAIN / motion vectors / depth)";
-			return;
+			return false;
 		}
 		if (!SameShape(history[0], main.texture) || !SameShape(history[1], main.texture) || !SameShape(prevMotion, motion.texture)) {
 			if (!MakeLike(history[0], main.texture, main.srv, true) || !MakeLike(history[1], main.texture, main.srv, true) ||
 				!MakeLike(prevMotion, motion.texture, motion.srv, false)) {
 				DropTextures();
 				status = "history texture creation failed";
-				return;
+				return false;
 			}
 			historyValid = false;
 			D3D11_TEXTURE2D_DESC d{};
@@ -360,6 +382,7 @@ public:
 		historyValid = true;
 		lastFrame = frame;
 		status = valid ? "running" : "running (history reset this frame)";
+		return true;
 	}
 
 	// the registered resolver (TemporalHost) on this frame's engine targets; true = it wrote kMAIN
@@ -385,8 +408,10 @@ public:
 		return true;
 	}
 
+	bool  hooksInstalled = false;    // InstallHooks completed (TemporalHost::Available)
 	bool  forcing = false;           // we own the engine's taaEnabled this frame
 	float jitterX = 0.0f, jitterY = 0.0f;  // this frame's engine jitter in pixels (after Main::UpdateJitter)
+	std::uint32_t jitterIndex = 0;         // resolver Halton sequence position
 	bool inMenuInterface = false;   // inside MenuManager::DrawInterfaceStart
 
 private:
@@ -430,9 +455,17 @@ namespace
 		self.BeforeJitter();
 		func(a_state);
 		if (self.forcing && a_state && a_state->screenWidth && a_state->screenHeight) {
+			const float w = static_cast<float>(a_state->screenWidth), h = static_cast<float>(a_state->screenHeight);
+			if (g_resolver) {
+				// the resolver gets the spec's 8-phase Halton jitter, not the engine's own sequence (Bottled
+				// ConfigureUpscaling :1077-1082); ER TAA's own resolve keeps the engine jitter
+				const auto [jx, jy] = JitterOffset(self.jitterIndex++, kJitterPhases);
+				a_state->projectionPosScaleX = -2.0f * jx / w;
+				a_state->projectionPosScaleY = 2.0f * jy / h;
+			}
 			// tools/test_dlss_math.py jitter_px (Bottled Upscaling.cpp:1087-1089)
-			self.jitterX = -a_state->projectionPosScaleX * static_cast<float>(a_state->screenWidth) / 2.0f;
-			self.jitterY = a_state->projectionPosScaleY * static_cast<float>(a_state->screenHeight) / 2.0f;
+			self.jitterX = -a_state->projectionPosScaleX * w / 2.0f;
+			self.jitterY = a_state->projectionPosScaleY * h / 2.0f;
 		}
 	}
 
@@ -444,14 +477,16 @@ namespace
 			func(a_this, a2, a_target, a4, a5);
 			return;
 		}
+		bool resolved = false;
 		try {
-			self.Resolve();
+			resolved = self.Resolve();
 		} catch (const std::exception& e) {
 			self.Fail(std::format("resolve threw: {}", e.what()));  // flag restored at the next jitter update
 		}
-		SetTemporal(false);  // :1878 (method != kTAA): the vanilla ISTemporalAA resolve is skipped
-		func(a_this, a2, a_target, a4, a5);
-		SetTemporal(false);  // :1892
+		if (resolved)
+			SetTemporal(false);  // :1878 (method != kTAA): the vanilla ISTemporalAA resolve is skipped
+		func(a_this, a2, a_target, a4, a5);  // not resolved: vanilla TAA resolves this frame (no raw jitter on screen)
+		SetTemporal(false);                  // :1892
 	}
 
 	// Bottled Hooks.cpp:864-874: temporal off while the menus draw (menu 3D gets no jitter), then restored
@@ -481,4 +516,17 @@ namespace TemporalHost
 {
 	void SetResolver(ResolveFn a_fn) { g_resolver = a_fn; }
 	bool ResolverActive() { return g_resolver && Self().forcing; }
+
+	std::string WhyUnavailable()
+	{
+		auto& t = Self();
+		if (t.failed)
+			return "ER Temporal AA failed: " + t.failReason;
+		if (!t.hooksInstalled)
+			return "ER Temporal AA hooks not installed (shader replacement off?)";
+		if (!Config::Get().postProcess)
+			return "post-processing is off (General settings)";
+		return {};
+	}
+	bool Available() { return WhyUnavailable().empty(); }
 }

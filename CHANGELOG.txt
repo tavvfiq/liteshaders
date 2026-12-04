@@ -1,6 +1,19 @@
 LiteShaders changelog
 =====================
 
+0.29.1 (2026-12-04) - DLSS review fixes (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.0. Whole-branch review (fresh reviewer): 4 Important fixed.
+  - DLSS no longer sits at "ready" doing nothing when the ER Temporal AA plumbing cannot run (ER TAA failed, its hooks
+    not installed, post-processing off): status "waiting: <reason>", no resolver, no Reflex.
+  - NGX feature creation now runs inside the D3D11 state backup (it happens on first enable, resize, preset change,
+    Reverse-Z toggle), so NGX cannot leave state bound behind the engine's back.
+  - Jitter: while DLSS owns the resolve, the camera jitter is the 8-phase Halton(2,3) sequence (Bottled
+    GetJitterOffset, written into projectionPosScale), not the engine's own sequence. ER TAA's own path unchanged.
+  - A frame nothing resolved (DLSS failing with ER TAA off) is now resolved by vanilla TAA instead of reaching the
+    screen jittered.
+  - tools/test_dlss_wiring.py (source-structure checks for the four fixes), test_dlss_math.py test_jitter_sequence.
+  No shader change.
+
 0.29.0 (2026-12-04) - NEW: NVIDIA DLSS (DLAA) + Reflex (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.2. Branch dlss-phase1.
   - Design docs/DLSS_FRAMEGEN_DESIGN.md (Phase 1 of 3), plan docs/superpowers/plans/2026-12-04-dlss-phase1.md.

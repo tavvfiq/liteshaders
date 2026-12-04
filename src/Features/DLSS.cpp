@@ -193,8 +193,11 @@ public:
 	{
 		if (enabled && !ngxReady && !ngxTried)
 			InitNGX();  // may Fail()
-		const bool on = enabled && !failed && ngxReady;
+		const bool plumbing = TemporalHost::Available();
+		const bool on = enabled && !failed && ngxReady && plumbing;
 		TemporalHost::SetResolver(on ? &ResolveThunk : nullptr);
+		if (enabled && !failed && ngxReady && !plumbing)
+			status = "waiting: " + TemporalHost::WhyUnavailable();  // no silent "ready" without jitter / resolve site
 		if (on)
 			Reflex::Init(D3D::device, D3D::swapChain);  // once
 		Reflex::SetMode(on ? settings.reflex : 0);
@@ -421,17 +424,18 @@ bool NvidiaDLSS::Resolve(const TemporalHost::Inputs& a_in)
 		return false;
 	const Key want{ a_in.width, a_in.height, CreateFlags(ReverseZ::Active()), settings.modelPreset };
 	bool      reset = a_in.reset || resetPending;
-	if (!handle || want != key) {
-		if (!Recreate(want, a_in.color))
-			return false;
-		reset = true;
-	}
 
+	// backups first: NGX binds state while creating the feature too (0.29.0 review)
 	PerfOverlay::Scope scope("Post", Id());
 	D3D::StateBackup   backup;
 	ComputeStateBackup compute;
 	auto*              c = D3D::context;
 	c->OMSetRenderTargets(0, nullptr, nullptr);  // kMAIN / depth may still be bound for output
+	if (!handle || want != key) {
+		if (!Recreate(want, a_in.color))
+			return false;
+		reset = true;
+	}
 
 	NVSDK_NGX_D3D11_DLSS_Eval_Params ev{};
 	ev.Feature.pInColor = a_in.color;

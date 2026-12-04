@@ -5,8 +5,8 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.29.0 (CURRENT.txt). NVIDIA DLSS Phase 1: DLAA via NGX + NVAPI Reflex (off by default, untested in
-game; branch dlss-phase1). Parent 0.28.2 (ER GI Volume, untested in game). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
+**Version:** 0.29.1 (CURRENT.txt). NVIDIA DLSS Phase 1: DLAA via NGX + NVAPI Reflex + review fixes (off by default,
+untested in game; branch dlss-phase1). Parent 0.28.2 (ER GI Volume, untested in game). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
 
 **Last known good:**
 - Whole build, user-confirmed: `releases/0.15.0/` (deferred main path, 2026-12-03). Oldest snapshot kept is 0.13.0;
@@ -34,11 +34,12 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. Install `releases/0.29.0/` (no shader-cache rebuild needed for 0.29.0; 0.28.x changed Lighting / RunGrass, so
+1. Install `releases/0.29.1/` (no shader-cache rebuild needed for 0.29.x; 0.28.x changed Lighting / RunGrass, so
    delete `ShaderCache\LiteShaders\` if coming from 0.27.x). DLSS Phase 1 checks (plan Task 9), menu
    Post-processing > NVIDIA DLSS, enable:
    a. Log: `[DLSS] NVIDIA adapter`, `[DLSS] NGX ready`, `[DLSS] loaded ...\Shaders\LiteShaders\NVIDIA\nvngx_dlss.dll`
-      (a warning means another mod's nvngx_dlss.dll in the Skyrim folder won), `[DLSS] DLAA WxH ...`,
+      (a warning means another mod's nvngx_dlss.dll in the Skyrim folder won), `[DLSS] DLAA WxH ...`; a menu status
+      "waiting: ..." names what blocks the ER TAA plumbing,
       `[Reflex] NVAPI ready ... G-SYNC <state>`, `[Reflex] mode on`; no `[error]`. Debug query `dlss`.
    b. Debug view "Motion vectors": third person, run and swing a weapon (character + blade coloured, still background
       black), grass shows wind motion. Pan the camera with the view off: trails / smear = wrong jitter or MV sign

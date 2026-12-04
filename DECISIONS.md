@@ -401,3 +401,9 @@
     RENDERSUBMIT_END + PRESENT_START / END around Present (render submission continues past the resolve). Runs only
     while DLSS runs; a SetSleepMode failure turns Reflex off and leaves DLSS running. Phase 3 moves Reflex to
     Streamline (DLSS-G requires SL Reflex). The G-SYNC query is advisory (the manual choice stays).
+81. **DLSS review fixes (0.29.1).** While a resolver owns the resolve, ER TAA writes the 8-phase Halton(2,3) jitter
+    into projectionPosScale after Main::UpdateJitter (Bottled ConfigureUpscaling), so DLAA gets the spec's sample
+    pattern whatever the engine's own sequence is; ER TAA's own resolve keeps the engine jitter. Resolve() reports
+    whether the vanilla TAA resolve must stay off: a frame nothing resolved keeps taaEnabled and vanilla TAA resolves it.
+    DLSS runs (resolver, Reflex) only while TemporalHost::Available() and shows the reason otherwise. The four rules are
+    pinned by tools/test_dlss_wiring.py (source structure: the glue cannot run outside the game).

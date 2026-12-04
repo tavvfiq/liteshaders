@@ -904,3 +904,12 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - DLL version resource 0.29.0.0. Release tree NVIDIA/nvngx_dlss.dll sha256 d00b5b0a...6123e = pin (Authenticode NVIDIA).
 - validate_release_tree PASS; LiteShaders-0.29.0.zip sha256
   00d0548cd11e221af609ef68d92d84694b8dd01694f72392c6c131b8b26aed94 (405 files). In game: untested.
+
+## 0.29.1 (2026-12-04) - DLSS review fixes
+- Whole-branch review (fresh reviewer, opus): 0 Critical, 4 Important (all fixed), 8 Minor (deferred, DECISIONS 81 /
+  ledger). RED -> GREEN: test_dlss_wiring 0/4 -> 4/4 (create inside backup, plumbing availability, unresolved frame
+  keeps vanilla TAA, Halton jitter for the resolver); test_dlss_math test_jitter_sequence FAIL -> 9/9.
+- Suite: test_dlss_math 9/9, test_dlss_wiring 4/4, test_fetch_nvidia 4/4, test_release_layout 3/3, test_er_gi_rooms 13/13,
+  test_er_gi_math 11/11, compile_test --only DLSS 2/2 + path checks. xmake -y ok, 0 warnings. No shader change.
+- DLL version resource 0.29.1.0; NVIDIA/nvngx_dlss.dll = pin. validate_release_tree PASS; LiteShaders-0.29.1.zip sha256
+  a6003a5b539d3a2330c7e61c268eec8c1f72a9850038b5a35a0acb3bf622de55. In game: untested.

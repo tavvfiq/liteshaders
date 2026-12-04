@@ -20,4 +20,6 @@ namespace TemporalHost
 	using ResolveFn = bool (*)(const Inputs&);  // true = it wrote kMAIN this frame
 	void SetResolver(ResolveFn a_fn);            // nullptr = ER TAA's own resolve
 	bool ResolverActive();                       // a resolver is set and the plumbing is running
+	bool Available();                            // the plumbing can run (ER TAA hooks in, not failed, post-processing on)
+	std::string WhyUnavailable();                // menu text when !Available()
 }

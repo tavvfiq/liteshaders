@@ -23,6 +23,21 @@ def phase_count(render_w, display_w):
     return round(8 * (display_w / render_w) ** 2)
 
 
+def halton(index, base):
+    f, r = 1.0, 0.0
+    while index > 0:
+        f /= base
+        r += f * (index % base)
+        index //= base
+    return r
+
+
+def jitter_offset(index, phases):
+    """Bottled GetJitterOffset: Halton(2,3) at (index % phases) + 1, centred on 0 (render pixels)."""
+    i = index % phases + 1
+    return (halton(i, 2) - 0.5, halton(i, 3) - 0.5)
+
+
 def mv_scale(w, h):
     """InMVScaleX/Y: engine motion vectors are UV deltas, NGX wants render pixels."""
     return (w, h)
@@ -74,6 +89,20 @@ def test_jitter_px():
     x, y = jitter_px(-0.5 / 960, 0.5 / 540, 1920, 1080)  # half a pixel each way stays half a pixel
     assert abs(x - 0.5) < 1e-9 and abs(y - 0.5) < 1e-9
     assert mv_scale(1920, 1080) == (1920, 1080)  # engine MVs are UV deltas, NGX wants render pixels
+
+
+def test_jitter_sequence():
+    # Bottled GetJitterOffset (Upscaling.cpp:1033-1036): Halton(2,3) at (index % phases) + 1, centred on 0
+    assert jitter_offset(0, 8) == (0.0, 1 / 3 - 0.5)
+    assert jitter_offset(1, 8) == (-0.25, 2 / 3 - 0.5)
+    assert jitter_offset(8, 8) == jitter_offset(0, 8)  # wraps at the phase count
+    seq = [jitter_offset(i, 8) for i in range(8)]
+    assert len(set(seq)) == 8 and all(-0.5 <= x < 0.5 and -0.5 <= y < 0.5 for x, y in seq)
+    # written into the engine as projectionPosScale (Upscaling.cpp:1080-1082), read back by jitter_px unchanged
+    w, h = 1920, 1080
+    for jx, jy in seq:
+        x, y = jitter_px(-2 * jx / w, 2 * jy / h, w, h)
+        assert abs(x - jx) < 1e-9 and abs(y - jy) < 1e-9
 
 
 def test_phase_count():
