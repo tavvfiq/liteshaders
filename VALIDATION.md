@@ -969,3 +969,6 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   0 "state running" lines: frame generation never generated. User: "feels not working".
 - 0.30.2: capture misses named (test_capture_misses_named RED -> GREEN, wiring 18/18). xmake -y ok, 0 warnings.
   In game: pending (the reason line decides the fix).
+- 0.30.2 in game (06:40, DLSS off, ER TAA on, FG 2x): log + DebugQuery fg "capture: engine kFRAMEBUFFER has no texture",
+  inputs 0x0, presented 0. 0.30.3: D3D::GetTarget recovers the texture from the RTV (test_framebuffer_texture_from_rtv
+  RED -> GREEN, wiring 19/19); xmake -y ok, 0 warnings. In game: pending.

@@ -26,8 +26,18 @@ namespace D3D
 	{
 		auto* data = RE::BSGraphics::Renderer::GetRendererDataSingleton();
 		const auto& rt = data->renderTargets[a_target];
-		return { d3d_cast<ID3D11Texture2D>(rt.texture), d3d_cast<ID3D11RenderTargetView>(rt.RTV),
-			d3d_cast<ID3D11ShaderResourceView>(rt.SRV), d3d_cast<ID3D11UnorderedAccessView>(rt.UAV) };
+		Target t{ d3d_cast<ID3D11Texture2D>(rt.texture), d3d_cast<ID3D11RenderTargetView>(rt.RTV), d3d_cast<ID3D11ShaderResourceView>(rt.SRV),
+			d3d_cast<ID3D11UnorderedAccessView>(rt.UAV) };
+		// kFRAMEBUFFER under the frame-generation proxy keeps only the RTV it made from GetBuffer (texture null, 0.30.2
+		// log): take the texture from the view. Non-owning like the rest: the view keeps it alive.
+		if (!t.texture && t.rtv) {
+			ComPtr<ID3D11Resource>  res;
+			ComPtr<ID3D11Texture2D> tex;
+			t.rtv->GetResource(&res);
+			if (res && SUCCEEDED(res.As(&tex)))
+				t.texture = tex.Get();
+		}
+		return t;
 	}
 
 	ID3D11ShaderResourceView* DepthSRV()

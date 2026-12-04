@@ -173,6 +173,13 @@ def test_capture_misses_named():
     assert "captureMiss" in body(FG, "std::vector<std::string> StateLines() const"), "fg query does not show the miss reason"
 
 
+def test_framebuffer_texture_from_rtv():
+    # 0.30.2 in game: "engine kFRAMEBUFFER has no texture" every frame under the proxy (the engine keeps only the RTV
+    # it made from GetBuffer), so the hudless copy never ran and frame generation never started
+    b = body(read("D3D.cpp"), "Target GetTarget(")
+    assert "GetResource(" in b, "GetTarget does not recover a missing texture from the RTV"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
