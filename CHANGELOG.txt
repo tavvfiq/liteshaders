@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.27.6 (2026-12-04) - Cleanup: instancing probe removed; STATE/PLAN trimmed; tools/__pycache__ untracked
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.5.
+  - InstancingProbe (0.25.0 Step 0 measurement) removed: it still wrapped BSBatchRenderer -> RenderPassImmediately on
+    every boot after instancing itself was dropped in 0.26.1 (DECISIONS 70). Debug query command `instancing` gone.
+    No rendering change; no shader change.
+  - STATE.md rewritten as a short recovery note (current version, last known good, open bugs, next step, known gaps,
+    build, paths); the per-version history it repeated stays in this file. Stale rollback path releases/0.4.2 dropped
+    (snapshots start at 0.13.0). PLAN.md roadmap step 2 condensed; "Next" list updated (done items removed).
+  - .gitignore: __pycache__/; tools/__pycache__/*.pyc removed from the index.
+  - Not done on purpose: CS SSGI / contact-shadow fallbacks stay (DECISIONS 39: removal after ER AO / ER shadows are
+    confirmed in game, which has not happened; the deferred composite also runs CS SSGI).
+
 0.27.5 (2026-12-04) - FIX: water sheet over geometry / water flipping while the camera moves; TerrainBlending startup
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.4.
   - Runtime (0.27.4, Reverse-Z off, bridge): kMAIN before the water draws clean; after the water blend a water sheet over

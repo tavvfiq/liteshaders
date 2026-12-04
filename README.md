@@ -1,5 +1,7 @@
 # LiteShaders
 
+Version 0.27.6 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
+
 Personal-use, simpler Community-Shaders-style SKSE framework for Skyrim SE 1.5.97 / AE 1.6.x / AE 1.7.x.
 Derived from Community Shaders (Bottled Shaders fork) — hook sites, replica HLSL and descriptor
 handling come from their research. GPL-3.0-or-later. Not for redistribution as a CS replacement.

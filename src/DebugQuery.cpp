@@ -8,7 +8,6 @@
 #include "D3D.h"
 #include "Feature.h"
 #include "Features/ReverseZ.h"
-#include "InstancingProbe.h"
 #include "PerfOverlay.h"
 #include "ShaderCache.h"
 
@@ -274,7 +273,6 @@ namespace DebugQuery
 				Out("  screenshot   (back buffer at present, UI included)");
 				Out("  rt/depth ... <point> xN   N consecutive frames (names _1.._N)");
 				Out("  llf [frames]   log the LLF light list and local shadow cache every frame");
-				Out("  instancing [frames]   batchable-pass report (mesh + material + technique + target)");
 				Out("  perf   perf overlay window: frame time and main-thread stage segments (overlay must be visible)");
 				Out("  prof [frames]   CPU time of LiteShaders' own code in the per-draw / per-object hooks");
 			} else if (cmd == "features") {
@@ -346,9 +344,6 @@ namespace DebugQuery
 			} else if (cmd == "perf") {
 				for (auto& l : PerfOverlay::Report())
 					Out(std::move(l));
-			} else if (cmd == "instancing") {
-				InstancingProbe::Arm(a.size() >= 2 ? std::atoi(a[1].c_str()) : 1);
-				Out("  instancing probe armed (report at the end of the recording)");
 			} else if (cmd == "llf") {
 				g_llfFrames = a.size() >= 2 ? std::clamp(std::atoi(a[1].c_str()), 1, 600) : 30;
 				Out(std::format("  logging LLF for the next {} frames", g_llfFrames));
@@ -483,14 +478,6 @@ namespace DebugQuery
 		} else if (g_rec == Rec::kArmed) {
 			g_rec = Rec::kRecording;
 			g_recSeen = 0;
-		}
-		{
-			std::vector<std::string> probe;
-			InstancingProbe::FrameEnd(probe);
-			for (auto& l : probe)
-				Out(std::move(l));
-			if (!probe.empty())
-				Flush();
 		}
 		if (g_profFrames > 0 && --g_profFrames == 0) {
 			Prof::g_on = false;

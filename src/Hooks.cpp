@@ -20,7 +20,6 @@
 #include "Features/TruePBR.h"
 #include "Features/TruePBRGrass.h"
 #include "ImageSpaceShaders.h"
-#include "InstancingProbe.h"
 #include "EngineFixes.h"
 #include "ShadowCapture.h"
 #include "Features/ReverseZ.h"
@@ -758,7 +757,6 @@ namespace Hooks
 		// without both world hooks their Prepass never runs, so they must not install (or add defines) at all
 		if (worldHooks) {
 			Feature::InstallHooksAll();
-			InstancingProbe::Install();  // after TerrainBlending: wraps its RenderPassImmediately thunk, counts each pass once
 			EngineFixes::Install();      // Bottled sun-shadow engine fixes (after TruePBR: chains over its GetRenderPasses vfunc)
 			// perf overlay stage marks (RelocationID 35560 / 36559: RenderShadowMaps +0x2EC/0x2EC/0x30A, RenderDepth
 			// +0x395/0x395/0x3B3, skyrim_re RENDER_RE.md 8.1 rows 6-7)

@@ -833,3 +833,11 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Evidence: Bottled src/Deferred.cpp:157-159.
 - xmake -y ok. validate_release_tree PASS; LiteShaders-0.27.5.zip sha256
   2e165eee1b19ea45284f7ebcf9636d4e3bff54448bfd7f55e8c14deed7ef6d6e. In game: untested.
+
+## 0.27.6 (2026-12-04)
+- Cleanup only: InstancingProbe removed (src/InstancingProbe.cpp/.h, Hooks.cpp install, DebugQuery `instancing`).
+  `git grep InstancingProbe -- src`: no hits. DLL has no "instancing probe" string.
+- xmake -y ok (DebugQuery.cpp, Hooks.cpp recompiled; no warnings). Plugin version { 0, 27, 6, 0 }.
+- Release tree vs 0.27.5: same 396-file list; only CommunityShaders.dll differs (no shader change, cache stays valid).
+- validate_release_tree PASS; LiteShaders-0.27.6.zip sha256
+  1100130733b5539cc2658e22e9ce5a3b73b0daf40e02895d28f98d4052c8f6c9. In game: untested.

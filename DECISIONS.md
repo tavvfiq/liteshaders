@@ -343,3 +343,5 @@
 73. **Bottled's render-target replacements come with its shaders (0.27.5).** Replica shaders assume Bottled's target
     formats (kWATER_1/2 RGBA16F); audit Bottled SetupResources / CreateRenderTarget hooks against LiteShaders when a
     replica misbehaves.
+74. **Measurement hooks leave with the feature they measured (0.27.6).** The instancing probe outlived instancing by
+    two releases while still installing an engine thunk; a probe whose decision is made is deleted in the same cleanup.

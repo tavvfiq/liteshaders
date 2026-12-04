@@ -8,3 +8,4 @@ build_*.log
 *.user
 .cache/
 .buildlock/
+__pycache__/
