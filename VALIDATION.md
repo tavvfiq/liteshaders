@@ -882,3 +882,12 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - xmake -y build ok; DLL version resource 0.28.1. Release tree: same file list as 0.28.0.
 - validate_release_tree PASS; LiteShaders-0.28.1.zip sha256
   0701c54739d42f83c57d9ba018c2de6e686389d1503e0ccc3bec1b95c7ce8fc0. In game: untested. PS cost unmeasured.
+
+## 0.28.2 (2026-12-04) - ER GI shader path fix
+- User log: "shader: cannot open Data\Shaders\LiteShaders\LiteShaders\ERGI\ERGIInjectCS.hlsl" (feature failed at setup).
+- tools/compile_test.py check_cs_paths: 3 failures before the fix (the three ERGIVolume CompileCS calls, the exact
+  runtime path), 0 after; every other feature's CompileCS path already resolved.
+- xmake -y build ok; DLL version resource 0.28.2, holds "ERGI\ERGIInjectCS.hlsl" and no "LiteShaders\ERGI".
+  test_er_gi_rooms 13/13, test_er_gi_math 11/11. No shader changed since 0.28.1's compile_test 5998/5998.
+- validate_release_tree PASS; LiteShaders-0.28.2.zip sha256
+  f7ec100827af58a13bb79869c8565c016badeaaa03f1ca97d78d8220f369257e. In game: untested.

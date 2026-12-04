@@ -1,6 +1,14 @@
 LiteShaders changelog
 =====================
 
+0.28.2 (2026-12-04) - FIX: ER GI Volume shaders not found
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.1.
+  - User log 21:34:57: "shader: cannot open Data\Shaders\LiteShaders\LiteShaders\ERGI\ERGIInjectCS.hlsl". ERGIVolume
+    passed "LiteShaders\ERGI\..." to PostProcess::CompileCS, which already prefixes Data\Shaders\LiteShaders; the
+    feature failed at setup (no GI). Now "ERGI\...".
+  - tools/compile_test.py check_cs_paths: every PostProcess::CompileCS("...") literal in src/ must name a file under
+    package/Shaders/LiteShaders (3 failures before the fix, 0 after). No shader change; no cache rebuild needed.
+
 0.28.1 (2026-12-04) - ER GI Volume review fixes (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.0. Whole-branch review (fresh reviewer): 4 Important fixed.
   - Moving-light detection: a light counts as moving when it leaves its anchor by more than 32 units (one cell), not
