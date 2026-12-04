@@ -37,8 +37,8 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. Frame generation runs since 0.30.3 (fg: running, presented 2). 0.30.4 fixes the ~6% token mismatch (SL errors
-   "constants for frame N not found", skipped presents); verify the SL error lines are gone and the fg token counters.
+1. Frame generation 2x works in game on 0.30.4 (2026-12-05, user: smooth, no input lag felt, no HUD smear; 0 SL errors).
+   Remaining checks: 3x / 4x / Dynamic, inventory / map / loading / fast travel, VRAM warning, Steam overlay (below).
    History: frame generation did NOT run in 0.30.1 (log 2026-12-05 06:24: state stuck at "needs ER Temporal AA or DLSS" with
    ER TAA + DLSS on). Install `releases/0.30.2/`, enable 2x, load a save, walk 10 s, then send the log lines
    `[FrameGeneration] inputs not captured: ...` (or DebugQuery `fg`, line "capture:"). That names the failing step.

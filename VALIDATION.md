@@ -977,3 +977,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   missing 'common' constants for frame N (using N-1), missing depth / MV tags, out-of-order presents, RSYNC drops.
 - 0.30.4: one token per present (test_one_token_per_present RED -> GREEN, wiring 20/20); fgharness --dlssg 2/3/4 PASS;
   xmake -y ok, 0 warnings. In game: pending.
+- 0.30.4 in game (06:49-06:52, ER TAA on, DLSS toggled on/off by the user in the menu, FG 2x, 144 Hz): fg "state
+  running, presented 2, capture ok"; frame tokens 12788, repeat calls in a frame 3567 (~28% of frames poll input twice:
+  the 0.30.3 cause), presents without a new token 2; 0 Streamline errors / skipped presents (0.30.3: 610 in ~2 min).
+  DLSS on/off while generating: DLAA rebuilt cleanly, Reflex on <-> on + boost. User: "smooth, no input lag at 2x,
+  no HUD smear so far". Not yet: 3x / 4x / Dynamic, menus / loading / fast travel, VRAM warning, overlays.
