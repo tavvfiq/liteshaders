@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.30.4 (2026-12-05) - Frame generation: one Streamline frame token per present (fix)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.3.
+  - 0.30.3 in game: frame generation runs (DebugQuery fg: state running, presented 2, capture ok), but Streamline
+    logged 4-9 errors a second (~6% of frames at the 72 fps cap): "Unable to find 'common' constants for frame N -
+    using last set for frame N-1", "Failed to find global tag kBufferTypeDepth / kBufferTypeMotionVectors", plus
+    "Out of order frame - will skip the present" and RSYNC drops (micro-stutter). A token was taken on every input
+    poll; a frame where the poll ran twice or not at all put its present on a different token than its constants
+    and tags. Now the token advances at most once per present (Bottled EnsureFrameToken), the capture takes one if
+    the poll did not run, Reflex sleeps once per frame. DebugQuery fg shows token / repeat / no-new-token counters.
+  - tools/test_framegen_wiring.py test_one_token_per_present; fgharness reports each present (2x/3x/4x still 2/3/4).
+  Install: copy releases/0.30.4/LiteShaders over the previous install. No shader change.
+
 0.30.3 (2026-12-05) - Frame generation now captures its inputs (fix)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.2.
   - 0.30.2 in game named the cause: "inputs not captured: engine kFRAMEBUFFER has no texture". Under the proxy the

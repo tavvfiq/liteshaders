@@ -972,3 +972,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - 0.30.2 in game (06:40, DLSS off, ER TAA on, FG 2x): log + DebugQuery fg "capture: engine kFRAMEBUFFER has no texture",
   inputs 0x0, presented 0. 0.30.3: D3D::GetTarget recovers the texture from the RTV (test_framebuffer_texture_from_rtv
   RED -> GREEN, wiring 19/19); xmake -y ok, 0 warnings. In game: pending.
+- 0.30.3 in game (06:43, ER TAA + DLSS on, FG 2x, 144 Hz): fg "state running, presented 2, capture: ok"; options mode 1,
+  Reflex frame limit 13889 us, DLSS-G VRAM estimate 394 MB, proxy 98 MB. Streamline errors steady 4-9/s (610 in ~2 min):
+  missing 'common' constants for frame N (using N-1), missing depth / MV tags, out-of-order presents, RSYNC drops.
+- 0.30.4: one token per present (test_one_token_per_present RED -> GREEN, wiring 20/20); fgharness --dlssg 2/3/4 PASS;
+  xmake -y ok, 0 warnings. In game: pending.

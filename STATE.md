@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.30.3 (CURRENT.txt). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.30.4 (CURRENT.txt). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -37,7 +37,8 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. 0.30.3 fixes the cause found with 0.30.2 (kFRAMEBUFFER texture null under the proxy); verify state "running".
+1. Frame generation runs since 0.30.3 (fg: running, presented 2). 0.30.4 fixes the ~6% token mismatch (SL errors
+   "constants for frame N not found", skipped presents); verify the SL error lines are gone and the fg token counters.
    History: frame generation did NOT run in 0.30.1 (log 2026-12-05 06:24: state stuck at "needs ER Temporal AA or DLSS" with
    ER TAA + DLSS on). Install `releases/0.30.2/`, enable 2x, load a save, walk 10 s, then send the log lines
    `[FrameGeneration] inputs not captured: ...` (or DebugQuery `fg`, line "capture:"). That names the failing step.

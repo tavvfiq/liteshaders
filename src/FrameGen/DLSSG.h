@@ -47,7 +47,16 @@ namespace FrameGen::DLSSG
 	bool        SetOptions(int a_mode, float a_targetFps, UINT a_width, UINT a_height);
 	bool        Running();  // the last options applied were a generating mode
 
-	const sl::FrameToken* NewFrame();  // slGetNewFrameToken, once per frame at frame start
+	// slGetNewFrameToken at most once per present (the first caller after a present gets a fresh token, later callers in
+	// the same frame get the same one; a_fresh says which). Reflex::Sleep calls it at the input poll, CaptureInputs again
+	// in case the poll did not run this frame.
+	const sl::FrameToken* NewFrame(bool* a_fresh = nullptr);
+	void                  Presented();  // the proxy presented: the next NewFrame starts a new frame
+	struct TokenStats
+	{
+		std::uint64_t tokens, repeatCalls, presentsNoNewToken;
+	};
+	TokenStats Stats();
 	const sl::FrameToken* Token();     // this frame's token (nullptr before the first NewFrame)
 
 	bool  FrameConstants(const Camera& a_camera);  // slSetConstants on Token(); remembers that token for Tag

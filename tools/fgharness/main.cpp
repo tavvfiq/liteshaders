@@ -173,6 +173,7 @@ namespace
 				slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *t);
 				slPCLSetMarker(sl::PCLMarker::ePresentStart, *t);
 				bad += SUCCEEDED(a_sc->Present(0, 0)) ? 0 : 1;
+				DLSSG::Presented();  // as FrameGeneration::OnPresent: the next NewFrame starts a new frame
 				slPCLSetMarker(sl::PCLMarker::ePresentEnd, *t);
 			}
 			const auto st = DLSSG::Query(true);

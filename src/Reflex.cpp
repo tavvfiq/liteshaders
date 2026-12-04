@@ -169,8 +169,9 @@ namespace Reflex
 	{
 		if (g_sl) {
 			// a frame token every frame while the proxy runs (DLSS-G constants / tags hang off it), Reflex on or not
-			const sl::FrameToken* t = FrameGen::DLSSG::NewFrame();
-			if (t && Active())
+			bool                  fresh = false;
+			const sl::FrameToken* t = FrameGen::DLSSG::NewFrame(&fresh);
+			if (t && fresh && Active())  // one sleep per frame: a second poll in the same frame reuses the token
 				slReflexSleep(*t);
 			return;
 		}

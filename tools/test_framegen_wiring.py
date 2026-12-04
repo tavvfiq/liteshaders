@@ -180,6 +180,16 @@ def test_framebuffer_texture_from_rtv():
     assert "GetResource(" in b, "GetTarget does not recover a missing texture from the RTV"
 
 
+def test_one_token_per_present():
+    # 0.30.3 in game: ~6% of frames "constants for frame N not found, using N-1" + missing tags + out-of-order presents:
+    # a token per input poll drifts from presents when the poll runs twice or not at all in a frame (Bottled: one per frame)
+    dl = read("FrameGen/DLSSG.cpp")
+    assert "g_presentedSinceToken" in body(dl, "const sl::FrameToken* NewFrame("), "NewFrame advances on every call"
+    assert "FrameGen::DLSSG::Presented()" in body(FG, "void OnPresent("), "present not reported to DLSSG"
+    assert "FrameGen::DLSSG::NewFrame(" in body(FG, "void CaptureInputs()"), "capture does not ensure a fresh token"
+    assert "fresh" in body(REFLEX, "void Sleep()"), "Reflex sleeps on a reused token"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

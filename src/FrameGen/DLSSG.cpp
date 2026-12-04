@@ -87,16 +87,44 @@ namespace FrameGen::DLSSG
 
 	bool Running() { return g_applied && g_options.mode != sl::DLSSGMode::eOff; }
 
-	const sl::FrameToken* NewFrame()
+	// one token per present: a token per input poll drifted from the presents (0.30.3 in game: ~6% of frames
+	// "constants for frame N not found", missing tags, out-of-order presents) when the poll ran twice or not at all
+	bool          g_presentedSinceToken = true;
+	bool          g_tokenSincePresent = false;
+	std::uint64_t g_statTokens = 0, g_statRepeats = 0, g_statPresentsNoToken = 0;
+
+	const sl::FrameToken* NewFrame(bool* a_fresh)
 	{
+		if (a_fresh)
+			*a_fresh = false;
 		if (!SL::Loaded())
 			return nullptr;
+		if (!g_presentedSinceToken && g_token) {
+			++g_statRepeats;
+			return g_token;
+		}
 		sl::FrameToken* t = nullptr;
 		++g_frameIndex;
-		if (slGetNewFrameToken(t, &g_frameIndex) == sl::Result::eOk)
-			g_token = t;
+		if (slGetNewFrameToken(t, &g_frameIndex) != sl::Result::eOk)
+			return g_token;
+		g_token = t;
+		g_presentedSinceToken = false;
+		g_tokenSincePresent = true;
+		++g_statTokens;
+		if (a_fresh)
+			*a_fresh = true;
 		return g_token;
 	}
+
+	void Presented()
+	{
+		if (!g_tokenSincePresent)
+			++g_statPresentsNoToken;
+		g_tokenSincePresent = false;
+		g_presentedSinceToken = true;
+	}
+
+	TokenStats Stats() { return { g_statTokens, g_statRepeats, g_statPresentsNoToken }; }
 
 	const sl::FrameToken* Token() { return g_token; }
 

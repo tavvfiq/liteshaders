@@ -357,6 +357,7 @@ public:
 			FrameGen::DLSSG::Tag(a_list, depth.res12.Get(), motion.res12.Get(), hudless.res12.Get(), width, height);
 		captured = false;
 		captureCalled = false;
+		FrameGen::DLSSG::Presented();  // the next frame gets a new token
 		if (running && caps.vsyncOk)
 			a_syncInterval = 1;  // tools/test_framegen_math.py sync_interval: DLSS-G paces generated frames under VSync
 	}
@@ -391,6 +392,7 @@ public:
 			captureMiss = "camera projection unusable (near / far / FOV)";
 			return;
 		}
+		FrameGen::DLSSG::NewFrame();  // a fresh token if the input poll (Reflex::Sleep) did not run this frame
 		if (!FrameGen::DLSSG::Token()) {
 			captureMiss = "no Streamline frame token (Reflex::Sleep did not run)";
 			return;
@@ -440,7 +442,9 @@ public:
 		return { std::format("  dlss-g: state {}, presented {}, status {:#x} ({}), max generated {}, dynamic {}, vsync {}, inputs {}x{}",
 			kStateText[static_cast<int>(state)], caps.presented, caps.status, FrameGen::DLSSG::StatusText(caps.status), caps.maxGen, caps.dynamicOk,
 			caps.vsyncOk, width, height),
-			std::format("  capture: {}", *captureMiss ? captureMiss : "ok") };
+			std::format("  capture: {}", *captureMiss ? captureMiss : "ok"),
+			std::format("  frame tokens {}, repeat calls in a frame {}, presents without a new token {}", FrameGen::DLSSG::Stats().tokens,
+				FrameGen::DLSSG::Stats().repeatCalls, FrameGen::DLSSG::Stats().presentsNoNewToken) };
 	}
 
 private:
