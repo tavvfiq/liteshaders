@@ -1,0 +1,52 @@
+{
+    "AffectGrassTint": 1,
+    "AffectTreeTint": 1,
+    "AltSpec": 0.019999999552965164,
+    "AltTexture": "textures/pbr/landscape/snow02",
+    "AltTint": [
+        1.0,
+        1.0,
+        1.0,
+        0.9843137264251709
+    ],
+    "BlendSmoothness": 2082.132080078125,
+    "DensityRandomization": 2.700000047683716,
+    "FoliageHeightOffset": -4000.0,
+    "LogMicrofacetDensity": 4.627999782562256,
+    "MainSpec": 0.019999999552965164,
+    "MainTexture": "textures/pbr/landscape/snow01",
+    "MainTint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+    ],
+    "MapMax": [
+        274432.0,
+        -225280.0
+    ],
+    "MapMin": [
+        -282624.0,
+        548864.0
+    ],
+    "MapTexture": "",
+    "MapZscale": 0.0,
+    "MaxAngle": 0.9300000071525574,
+    "MaxSummerMonth": 6,
+    "MaxWinterMonth": 0,
+    "MeltingSpeed": 1.0,
+    "MicrofacetRoughness": 0.8130000233650208,
+    "MinAngle": 0.21199999749660492,
+    "ObjectFadeAmount": 0.5,
+    "ObjectFadeEnd": 9192.0,
+    "ObjectFadeStart": 6144.0,
+    "PeakAltAngle": 0.45399999618530273,
+    "PeakMainAngle": 0.9300000071525574,
+    "ScreenSpaceScale": 1.2400000095367432,
+    "SnowingSpeed": 1.0,
+    "SummerHeightOffset": 36000.0,
+    "UVScale": 0.5,
+    "WeatherFadeEnd": 150000.0,
+    "WeatherFadeStart": 60000.0,
+    "WinterHeightOffset": 20000.0
+}

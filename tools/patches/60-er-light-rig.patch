@@ -1,0 +1,96 @@
+diff --git a/Common/PBRMath.hlsli b/Common/PBRMath.hlsli
+index a0af90d..0920430 100644
+--- a/Common/PBRMath.hlsli
++++ b/Common/PBRMath.hlsli
+@@ -4,6 +4,9 @@
+ #include "Common/BRDF.hlsli"
+ #include "Common/ColorManagement.hlsli"
+ #include "Common/Math.hlsli"
++#if defined(LS_ER_RIG)
++#	include "LiteShaders/ERBRDF.hlsli"
++#endif
+ 
+ namespace PBR
+ {
+@@ -93,8 +96,15 @@ namespace PBR
+ 	/// @return Specular BRDF value (D * Vis * F)
+ 	float3 SpecularMicrofacet(float roughness, float3 F0, float NdotL, float NdotV, float NdotH, float VdotH, out float3 F)
+ 	{
++#if defined(LS_ER_RIG)
++		// LiteShaders ER BRDF: roughness widened by the light's size (sun only) and Hammon visibility
++		roughness = ERBRDF::WidenRoughness(roughness);
++		float D = BRDF::D_GGX(roughness, NdotH);
++		float G = ERBRDF::Vis_Hammon(roughness, NdotV, NdotL);
++#else
+ 		float D = BRDF::D_GGX(roughness, NdotH);
+ 		float G = BRDF::Vis_SmithJoint(roughness, NdotV, NdotL);
++#endif
+ 		F = BRDF::F_Schlick(F0, VdotH);
+ 
+ 		return D * G * F;
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 02fd467..716aa1d 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1095,6 +1095,10 @@ bool UseSkylightingShadowVisibility()
+ #		include "LiteShaders/SSGI/SSGIApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++#		include "LiteShaders/ERLightRig.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -3039,7 +3043,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++	ERBRDF::LightWiden = LiteParams::RigKey.x;  // the sun / moon disc: no pin-point highlight
++#	endif
+ 	EvaluateLighting(dirLightContext, material, tbnTr, uvOriginal, uvOriginal_ddx, uvOriginal_ddy, dirLightOutput);
++#	if defined(LS_ER_RIG)
++	ERBRDF::LightWiden = 0.0;
++#	endif
+ #	if defined(LS_ER_FOLIAGE) && defined(TREE_ANIM) && !defined(TRUE_PBR)
+ 	dirLightOutput.diffuse += ERMaterials::FoliageDirect(dirLightContext, input.Color.xyz) * Color::BRDFScale;
+ #	endif
+@@ -3294,6 +3304,36 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++	// ER light rig: opposite light + sky / ground fills, same convention as the key light (LiteShaders/ERLightRig.hlsli)
++	[branch] if (inWorld || inReflection)
++	{
++		ERRig::Surface rigSurface;
++		rigSurface.N = normalize(worldNormal.xyz);
++		rigSurface.V = viewDirection;
++#		if defined(TRUE_PBR)
++		rigSurface.F0 = (PBRFlags & PBR::Flags::HairMarschner) != 0 ? 0.0.xxx : material.F0;
++		rigSurface.roughness = material.Roughness;
++		rigSurface.wrap = (PBRFlags & PBR::Flags::Subsurface) != 0 ? LiteParams::RigWrap.x : ((PBRFlags & PBR::Flags::Fuzz) != 0 ? LiteParams::RigWrap.y : (isFoliage ? LiteParams::RigWrap.z : 0.0));
++		rigSurface.ao = material.AO;
++#		else
++		rigSurface.F0 = HasSpecular() ? LiteParams::Spec.z * material.SpecularColor * material.Glossiness : 0.0.xxx;
++		rigSurface.roughness = ShininessToRoughness(material.Shininess);
++#			if defined(SKIN)
++		rigSurface.wrap = LiteParams::RigWrap.x;
++#			elif defined(TREE_ANIM)
++		rigSurface.wrap = LiteParams::RigWrap.z;
++#			else
++		rigSurface.wrap = 0.0;
++#			endif
++		rigSurface.ao = 1.0;
++#		endif
++		const float3 rigSkyAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, 1, 1.0))));
++		const float3 rigGroundAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, -1, 1.0))));
++		ERRig::Evaluate(lightsDiffuseColor, lightsSpecularColor, rigSurface, DirLightDirection.xyz, dirLightColor, rigSkyAmbient, rigGroundAmbient, 1.0, SharedData::InInterior);
++	}
++#	endif
++
+ 	diffuseColor += lightsDiffuseColor;
+ 	specularColor += lightsSpecularColor;
+ 

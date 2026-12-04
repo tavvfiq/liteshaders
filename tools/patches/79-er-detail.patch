@@ -1,0 +1,31 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 17576c4..4561f79 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1837,7 +1837,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ #	if defined(DETAIL_MAPS) && !defined(MODELSPACENORMALS) && !defined(LANDSCAPE)
+ 	DetailMaps::Detail detailSample = DetailMaps::GetDetail(uv, viewPosition.z, SampNormalSampler);
++#		if defined(LS_ER_DETAIL)
++	baseColor.xyz = ERMaterials::DetailOverlay(baseColor.xyz, detailSample.Albedo);  // LiteShaders: ER overlay blend
++#		else
+ 	baseColor.xyz *= detailSample.Albedo;
++#		endif
+ 	normal.xyz = DetailMaps::ApplyNormal(normal.xyz, detailSample);
+ #		if defined(TRUE_PBR)
+ 	rawRMAOS.x = saturate(rawRMAOS.x + detailSample.Roughness);
+diff --git a/Common/LightingEval.hlsli b/Common/LightingEval.hlsli
+index a46421b..e61d327 100644
+--- a/Common/LightingEval.hlsli
++++ b/Common/LightingEval.hlsli
+@@ -16,8 +16,8 @@
+ #if defined(WETNESS_EFFECTS)
+ #	include "WetnessEffects/WetnessEffects.hlsli"
+ #endif
+-#if (defined(LS_ER_SKIN) || defined(LS_ER_FOLIAGE) || defined(LS_ER_SPEC)) && !defined(TRUE_PBR)  // PBR materials keep CS shading
+-#	include "LiteShaders/ERMaterials.hlsli"
++#if ((defined(LS_ER_SKIN) || defined(LS_ER_FOLIAGE) || defined(LS_ER_SPEC)) && !defined(TRUE_PBR)) || defined(LS_ER_DETAIL)
++#	include "LiteShaders/ERMaterials.hlsli"  // PBR materials keep CS shading; the detail overlay covers both
+ #endif
+ 
+ #if defined(TRUE_PBR)

@@ -1,0 +1,45 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 01844bf..9839011 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3179,6 +3179,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	float3 lsOwnedDiffuse = 0.0;
+ 	float3 lsOwnedSpecular = 0.0;
+ 	uint lsSkippedPoints = 0;
++	// deferred lights phase 3, eligibility view only: a shadowed light reaching this deferred-lit pixel is left to the pass
++	// (cached, owned) / stays here (engine mask only, or "Shadowed lights" off)
++	bool lsShadowedOwned = false;
++	bool lsShadowedForward = false;
+ #	endif
+ 
+ 	float3 diffuseColor = 0.0.xxx;
+@@ -3363,6 +3367,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 				continue;
+ #			if defined(DEFERRED)
+ 			lsOwned = lsDeferPoints && LsDeferredLights::OwnsLight(light.lightFlags);
++			[branch] if (lsDeferPoints && LsDeferredLights::DebugMode() == LsDeferredLights::DebugEligibility &&
++						 (light.lightFlags & (LightLimitFix::LightFlags::Shadow | LightLimitFix::LightFlags::LocalShadow)) != 0 &&
++						 LightLimitFix::GetAttenuation(length(light.positionWS.xyz - input.WorldPosition.xyz), light) >= 1e-5)
++			{
++				lsShadowedOwned = lsShadowedOwned || lsOwned;
++				lsShadowedForward = lsShadowedForward || !lsOwned;
++			}
+ 			if (lsOwned) {
+ 				lsSkippedPoints += 1;
+ 				if (!lsEvaluateOwned)
+@@ -4249,9 +4260,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	// debug views (the debug output pass repaints the frame, so the payloads may replace real data): MASKS2.y = 1 marks a
+ 	// Lighting payload (no other writer stores 1 there), MASKS2.x carries it; the difference view puts the forward
+ 	// evaluation of the owned lights into kMAIN / SPECULAR at their own storage precision
+-	[branch] if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugEligibility)
+-		psout.Masks2.xy = float2(lsDeferReason / LsDeferredLights::ReasonScale, 1.0);
+-	else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugLightCount)
++	[branch] if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugEligibility) {
++		uint lsReason = lsDeferReason;
++		if (lsDefer)  // phase 3 refinements of a deferred-lit pixel (ERDeferredLights.hlsli ReasonShadowed*)
++			lsReason = lsShadowedForward ? LsDeferredLights::ReasonShadowedForward : (lsShadowedOwned ? LsDeferredLights::ReasonShadowedOwned : lsReason);
++		psout.Masks2.xy = float2(lsReason / LsDeferredLights::ReasonScale, 1.0);
++	} else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugLightCount)
+ 		psout.Masks2.xy = float2(LsDeferredLights::PackCounts(lsSkippedPoints, lsDeferSun), 1.0);
+ 	else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugDifference && lsDefer) {
+ 		psout.Masks2.y = 1.0;

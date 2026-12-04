@@ -1,0 +1,50 @@
+diff --git a/ISVolumetricLightingGenerateCS.hlsl b/ISVolumetricLightingGenerateCS.hlsl
+index 90a46a4..a86bc6c 100644
+--- a/ISVolumetricLightingGenerateCS.hlsl
++++ b/ISVolumetricLightingGenerateCS.hlsl
+@@ -67,6 +67,7 @@ cbuffer PerTechnique : register(b0)
+ 	float shadowMapDepth = FrameBuffer::ToStandardDepth(positionCSShifted.z);
+ 
+ 	bool noShadow = !SharedData::InInterior;
++	float softShadow = noShadow ? 1.0 : 0.0;  // LiteShaders: fraction of lit taps (soft shadow test below)
+ 	if (EndSplitDistances.z >= shadowMapDepth) {
+ 		uint cascadeIndex = ShadowMapCount >= 3.0f && shadowMapDepth > EndSplitDistances.y ? 2 : shadowMapDepth > EndSplitDistances.x ? 1 :
+ 		                                                                                                                                0;
+@@ -74,12 +75,26 @@ cbuffer PerTechnique : register(b0)
+ 		float4x3 lightProjectionMatrix = ShadowMapProj[cascadeIndex];
+ 
+ 		float3 positionLS = mul(transpose(lightProjectionMatrix), float4(positionWS.xyz, 1)).xyz;
+-		float shadowMapValue = ShadowmapTex.SampleLevel(ShadowmapSampler, float3(positionLS.xy, cascadeIndex), 0);
+-		noShadow = shadowMapValue >= positionLS.z - shadowMapThreshold;
++		// LiteShaders: soft shadow test (8 taps on a 2.5-texel disc) instead of one hard test per cell. Hard tests turned
++		// the shadow map's texels into large blocks in the shafts without TAA (user 0.11.2; vanilla shows them too).
++		float3 smDims;
++		ShadowmapTex.GetDimensions(smDims.x, smDims.y, smDims.z);
++		const float2 smTexel = 2.5 / max(smDims.xy, 1.0);
++		static const float2 kShadowDisc[8] = { float2(1, 0), float2(0.707, 0.707), float2(0, 1), float2(-0.707, 0.707),
++			float2(-1, 0), float2(-0.707, -0.707), float2(0, -1), float2(0.707, -0.707) };
++		float lit = 0.0;
++		[unroll] for (int k = 0; k < 8; ++k)
++		{
++			const float2 tapUV = positionLS.xy + kShadowDisc[k] * smTexel * ((k & 1) ? 1.0 : 0.5);
++			lit += ShadowmapTex.SampleLevel(ShadowmapSampler, float3(tapUV, cascadeIndex), 0) >= positionLS.z - shadowMapThreshold ? 1.0 : 0.0;
++		}
++		softShadow = lit * 0.125;
++		noShadow = softShadow > 0.0;
+ 
+ 		if (EnableShadowCasting < 0.5) {
+ 			float shadowMapVLValue = ShadowmapVLTex.SampleLevel(ShadowmapVLSampler, float3(positionLS.xy, cascadeIndex), 0);
+ 			noShadow = noShadow & shadowMapVLValue >= positionLS.z - shadowMapThreshold;
++			softShadow = noShadow ? softShadow : 0.0;
+ 		}
+ 	}
+ 
+@@ -98,7 +113,7 @@ cbuffer PerTechnique : register(b0)
+ 	float godRayLobe = pow(lightAlignment, SharedData::volumetricLightingSettings.GodRayExponent);
+ 	float godRayContribution = 1 + SharedData::volumetricLightingSettings.GodRayGain * godRayLobe;
+ 
+-	float shadowContribution = noShadow;
++	float shadowContribution = softShadow;
+ 
+ #	if defined(TERRAIN_SHADOWS) || defined(CLOUD_SHADOWS)
+ 	shadowContribution *= sqrt(ShadowSampling::GetWorldShadow(positionWS.xyz, PosAdjust));

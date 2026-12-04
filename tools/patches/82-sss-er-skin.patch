@@ -1,0 +1,15 @@
+diff --git a/Common/LightingEval.hlsli b/Common/LightingEval.hlsli
+index e61d327..0a29361 100644
+--- a/Common/LightingEval.hlsli
++++ b/Common/LightingEval.hlsli
+@@ -168,7 +168,9 @@ void EvaluateLighting(DirectContext context, MaterialProperties material, float3
+ 	float3 diffuseLightColor = context.lightColor * context.detailedShadow;
+ 	float3 softLightColor = context.lightColor * context.softShadow;
+ 	lightingOutput.diffuse = saturate(NdotL) * diffuseLightColor * Color::BRDFScale;
+-#	if defined(LS_ER_SKIN) && defined(SKIN)
++	// LiteShaders: deferred Subsurface Scattering diffuses skin itself, so the ER wrap / scatter band is off there, as
++	// Bottled turns soft lighting off on SSS skin (Lighting.hlsl HasSoftLighting: SSS && SKIN && DEFERRED)
++#	if defined(LS_ER_SKIN) && defined(SKIN) && !(defined(SSS) && defined(DEFERRED))
+ 	lightingOutput.diffuse = ERMaterials::SkinDiffuse(context, NdotL) * Color::BRDFScale;
+ #	endif
+ #	if defined(HAIR) && defined(HAIR_BACKLIGHTING)

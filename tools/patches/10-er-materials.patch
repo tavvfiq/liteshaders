@@ -1,0 +1,79 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 09d1b59..5028a66 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3026,6 +3026,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #	endif
+ 
+ 	EvaluateLighting(dirLightContext, material, tbnTr, uvOriginal, uvOriginal_ddx, uvOriginal_ddy, dirLightOutput);
++#	if defined(LS_ER_FOLIAGE) && defined(TREE_ANIM) && !defined(TRUE_PBR)
++	dirLightOutput.diffuse += ERMaterials::FoliageDirect(dirLightContext, input.Color.xyz) * Color::BRDFScale;
++#	endif
+ 	dirLightOutput.transmission *= dirTransmissionContactShadow;
+ #	if defined(WETNESS_EFFECTS)
+ 	if (waterRoughnessSpecular < 1)
+diff --git a/Common/LightingEval.hlsli b/Common/LightingEval.hlsli
+index c439b10..9afd643 100644
+--- a/Common/LightingEval.hlsli
++++ b/Common/LightingEval.hlsli
+@@ -16,6 +16,9 @@
+ #if defined(WETNESS_EFFECTS)
+ #	include "WetnessEffects/WetnessEffects.hlsli"
+ #endif
++#if defined(LS_ER_SKIN) || defined(LS_ER_FOLIAGE) || defined(LS_ER_SPEC)
++#	include "LiteShaders/ERMaterials.hlsli"
++#endif
+ 
+ #if defined(TRUE_PBR)
+ DirectContext CreateDirectLightingContext(float3 worldNormal, float3 coatWorldNormal, float3 vertexNormal, float3 viewDir, float3 coatViewDir, float3 lightDir, float3 coatLightDir, float3 lightColor, float detailedShadow, float softShadow)
+@@ -165,6 +168,9 @@ void EvaluateLighting(DirectContext context, MaterialProperties material, float3
+ 	float3 diffuseLightColor = context.lightColor * context.detailedShadow;
+ 	float3 softLightColor = context.lightColor * context.softShadow;
+ 	lightingOutput.diffuse = saturate(NdotL) * diffuseLightColor * Color::BRDFScale;
++#	if defined(LS_ER_SKIN) && defined(SKIN)
++	lightingOutput.diffuse = ERMaterials::SkinDiffuse(context, NdotL) * Color::BRDFScale;
++#	endif
+ #	if defined(HAIR) && defined(HAIR_BACKLIGHTING)
+ 	HairBacklighting::AddDirectLight(lightingOutput, context, tbnTr[2], material.BaseColor);
+ #	endif
+@@ -188,6 +194,11 @@ void EvaluateLighting(DirectContext context, MaterialProperties material, float3
+ #	endif
+ 
+ 	lightingOutput.specular = VanillaSpecular(context, material.Shininess, HasSpecular(), uv, uv_ddx, uv_ddy) * material.SpecularColor * material.Glossiness * diffuseLightColor * Color::BRDFScale;
++#	if defined(LS_ER_SKIN) && defined(SKIN)
++	lightingOutput.specular = ERMaterials::SkinSpecular(context, material);
++#	elif defined(LS_ER_SPEC) && !defined(SPARKLE) && !defined(ANISO_LIGHTING) && !defined(HAIR) && !defined(EYE)
++	lightingOutput.specular = ERMaterials::GGXSpecular(context, material);
++#	endif
+ #endif
+ }
+ 
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 0278947..352df32 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -116,6 +116,10 @@ cbuffer GrassBucket : register(b13)
+ };
+ #	endif
+ 
++#	if defined(LS_ER_GRASS_WIND) && !defined(GRASS_OPTIMIZATIONS)  // both use b13
++#		include "LiteShaders/ERMaterials.hlsli"
++#	endif
++
+ // The engine's per-instance fade, bound by vanilla grass setup.
+ cbuffer cb7 : register(b7)
+ {
+@@ -133,7 +137,13 @@ float3 CalculateWindDisplacement(VS_INPUT input, float windTimer)
+ 	float windPower = WindVector.z * (GrassInstance::WindScalar(input.InstanceData1.xy, windTimer) *
+ 										 (0.5 * (input.Color.w * input.Color.w)));
+ 
++#	if defined(LS_ER_GRASS_WIND) && !defined(GRASS_OPTIMIZATIONS)
++	// absolute world XY of the instance (render space + camera offset) is continuous across grass cells
++	const float2 worldXY = mul(World, float4(input.InstanceData1.xyz, 1.0)).xy + FrameBuffer::CameraPosAdjust.xy;
++	return float3(WindVector.xy, 0) * windPower + ERMaterials::GrassGust(worldXY, input.Color.w, WindVector, windTimer);
++#	else
+ 	return float3(WindVector.xy, 0) * windPower;
++#	endif
+ }
+ 
+ #	ifdef GRASS_LIGHTING

@@ -1,0 +1,39 @@
+diff --git a/Water.hlsl b/Water.hlsl
+index bfedc9f..f500b54 100644
+--- a/Water.hlsl
++++ b/Water.hlsl
+@@ -477,6 +477,10 @@ float GetWaterDeltaLightDistribution(float3 normal, float3 viewDirection, float3
+ #			include "PhysicalSky/Common.hlsli"
+ #		endif
+ 
++#		if defined(LS_ER_FOG)
++#			include "LiteShaders/ERFog/ERFogParticle.hlsli"
++#		endif
++
+ #		include "Common/ShadowSampling.hlsli"
+ 
+ #		if defined(SIMPLE) || defined(UNDERWATER) || defined(LOD) || defined(SPECULAR)
+@@ -1398,6 +1402,11 @@ PS_OUTPUT main(PS_INPUT input)
+ 		fogColor = ImageBasedLighting::GetFogIBLColor(fogColor, input.WPosition.xyz);
+ 	}
+ #						endif
++#						if defined(LS_ER_FOG)
++		// ER Volumetric Fog: the surface fogs at its own depth from this frame's volume (main view only; after IBL, which only tints the vanilla fog colour)
++		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && LsERFog::Active())
++			LsERFog::VanillaEquivalent(input.WPosition.xyz, fogDistanceFactor, fogColor);
++#						endif
+ #						if defined(EXP_HEIGHT_FOG)
+ 		if (SharedData::exponentialHeightFogSettings.enabled) {
+ 			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(input.HPosition.xy * FrameBuffer::DynamicResolutionParams2.xy, input.HPosition.z, 1));
+@@ -1468,6 +1477,11 @@ PS_OUTPUT main(PS_INPUT input)
+ 		preFogColor = ImageBasedLighting::GetFogIBLColor(preFogColor, input.WPosition.xyz);
+ 	}
+ #						endif
++#						if defined(LS_ER_FOG)
++		// ER Volumetric Fog: the surface fogs at its own depth from this frame's volume (main view only; after IBL, which only tints the vanilla fog colour)
++		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && LsERFog::Active())
++			LsERFog::VanillaEquivalent(input.WPosition.xyz, fogDistanceFactor, preFogColor);
++#						endif
+ #						if defined(EXP_HEIGHT_FOG)
+ 		if (SharedData::exponentialHeightFogSettings.enabled) {
+ 			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, preFogColor, float4(input.HPosition.xy * FrameBuffer::DynamicResolutionParams2.xy, input.HPosition.z, 1));

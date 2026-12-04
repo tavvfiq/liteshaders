@@ -1,0 +1,30 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 9839011..65fce06 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3981,8 +3981,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		}
+ #		endif
+ #		if defined(LS_ER_FOG)
+-		// ER Volumetric Fog: blended geometry fogs at its own depth from this frame's volume (main view)
+-		if (inWorld && !inReflection && LsERFog::Active())
++		// ER Volumetric Fog: blended geometry fogs at its own depth from this frame's volume (main view). Not first person
++		// (FrameParams.y 0): its positions are in the first-person camera's space, not the world volume's (0.23.4: hands
++		// looked ~90% opaque, fogged as if they stood elsewhere); they keep the vanilla fog
++		if (inWorld && !inReflection && FrameBuffer::FrameParams.y && LsERFog::Active())
+ 			LsERFog::VanillaEquivalent(input.WorldPosition.xyz, fogFactor, fogColor);
+ #		endif
+ 		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0) {
+diff --git a/Effect.hlsl b/Effect.hlsl
+index 1b32047..1f7f5fd 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -1119,7 +1119,7 @@ PS_OUTPUT main(PS_INPUT input)
+ #		if defined(LS_ER_FOG)
+ 		// ER Volumetric Fog: the effect fogs at its own depth from this frame's volume (the opaque composite ran before
+ 		// any effect was drawn); vanilla fog whenever the ER fog did not run (main view only)
+-		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && LsERFog::Active())
++		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && FrameBuffer::FrameParams.y && LsERFog::Active())  // not first person (FrameParams.y 0, Lighting.hlsl)
+ 			LsERFog::VanillaEquivalent(input.WorldPosition.xyz, fogFactor, fogColor);
+ #		endif
+ #		if defined(EXP_HEIGHT_FOG)

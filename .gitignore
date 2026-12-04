@@ -1,0 +1,10 @@
+build/
+.xmake/
+dist/
+releases/*/
+vsxmake*/
+compile_commands.json
+build_*.log
+*.user
+.cache/
+.buildlock/

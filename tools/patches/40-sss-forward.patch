@@ -1,0 +1,42 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 01b95a3..3450b33 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -2906,8 +2906,18 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
+-#	if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
++#	if defined(SCREEN_SPACE_SHADOWS) && (defined(DEFERRED) || defined(LS_SSS_FORWARD))
+ 	if (!SharedData::InInterior) {
++#		if !defined(DEFERRED)
++		// LiteShaders forward: the contact-shadow texture holds the z-prepass surface; a fragment that is not
++		// that surface (alpha blended, not in the prepass) keeps its shadow (same test as the hair path below)
++		const float sssSceneDepth = SharedData::GetScreenDepth(SharedData::DepthTexture.Load(int3(input.Position.xy, 0)).x);
++		const float sssFragmentDepth = SharedData::GetScreenDepth(input.Position.z);
++		// reflections / non-world views do not draw the main view: the texture is not theirs
++		const float sssSurfaceMatch = (inWorld && !inReflection) ? saturate(1.0 - abs(sssFragmentDepth - sssSceneDepth) / max(0.02 * sssSceneDepth, 1.0)) : 0.0;
++#		else
++		const float sssSurfaceMatch = 1.0;
++#		endif
+ #		if defined(TRUE_PBR)
+ 		if (thinSurfaceNormals) {
+ 			float faceLightAngle = dot(thinSurfaceFaceNormal, DirLightDirection);
+@@ -2917,7 +2927,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		} else
+ #		endif
+ 		{
+-			float2 screenSpaceShadows = ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise);
++			float2 screenSpaceShadows = lerp(1.0.xx, ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise), sssSurfaceMatch);
+ #		if defined(SKINNED) || defined(SKIN) || defined(HAIR)
+ 			screenSpaceShadows.x = lerp(1.0, screenSpaceShadows.x, saturate(4.0 * dirLightAngle));
+ #		endif
+@@ -2928,7 +2938,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
+-#	if defined(SCREEN_SPACE_SHADOWS) && !defined(DEFERRED) && defined(HAIR)
++#	if defined(SCREEN_SPACE_SHADOWS) && !defined(DEFERRED) && defined(HAIR) && !defined(LS_SSS_FORWARD)
+ 	if (!SharedData::InInterior && dirLightAngle > 0.0) {
+ 		const float sceneDepth = SharedData::GetScreenDepth(SharedData::DepthTexture.Load(int3(input.Position.xy, 0)).x);
+ 		const float fragmentDepth = SharedData::GetScreenDepth(input.Position.z);

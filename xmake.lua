@@ -1,0 +1,71 @@
+-- Build script for LiteShaders.dll: a small, personal-use Community-Shaders-style SKSE framework
+-- (vanilla shader replacement from HLSL, ImGui menu, feature registry, post-process chain).
+-- One DLL for SE 1.5.97, AE 1.6.x and AE 1.7.x (no VR). From Git Bash or a VS developer prompt:
+--   xmake f -p windows -a x64 -m releasedbg -y && xmake -y
+-- Output: build/windows/x64/releasedbg/CommunityShaders.dll; `xmake package-dist` style layout is made by the
+-- after_build step below into dist/ (an MO2-installable mod folder). Nothing is copied into the game.
+set_xmakever("3.0.0")
+
+-- runtime set: SE + AE in one DLL, VR off (VR needs stereo shader paths this framework does not implement)
+set_config("skyrim_se", true)
+set_config("skyrim_ae", true)
+set_config("skyrim_vr", false)
+
+-- CommonLibSSE-NG checkout (override with COMMONLIBSSE_NG_DIR)
+local commonlibsse_ng_dir = os.getenv("COMMONLIBSSE_NG_DIR") or path.join(os.scriptdir(), "../commonlibsse-xmake/CommonLibSSE-NG")
+includes(path.join(commonlibsse_ng_dir, "xmake.lua"))
+
+set_project("LiteShaders")
+set_version("0.27.5")
+set_license("GPL-3.0-or-later")
+
+set_languages("c++23")
+set_warnings("allextra")
+add_rules("mode.debug", "mode.releasedbg")
+set_defaultmode("releasedbg")
+
+-- /FS: CommonLib objects share one .pdb; parallel cl.exe needs the PDB server
+add_cxflags("/FS")
+
+-- third-party: ImGui with the Win32 + DX11 backends, MS Detours for function-entry hooks, JSON for settings
+add_requires("imgui v1.92.5", { configs = { win32 = true, dx11 = true } })
+add_requires("microsoft-detours", "nlohmann_json")
+
+target("LiteShaders")
+    -- shipped as CommunityShaders.dll: PGLite (and other mods) enable their CS paths by that file name. The SKSE
+    -- plugin name stays LiteShaders, so the log, settings and shader-cache paths do not move (DECISIONS 34).
+    set_basename("CommunityShaders")
+    add_deps("commonlibsse-ng")
+    add_rules("commonlibsse-ng.plugin", {
+        name = "LiteShaders",
+        author = "tavvfiq",
+        description = "Personal Community-Shaders-style shader framework (derived from Community Shaders, GPL-3.0)"
+    })
+    add_packages("imgui", "microsoft-detours", "nlohmann_json")
+    add_syslinks("d3d11", "d3dcompiler", "dxgi", "dxguid", "user32")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+    add_cxflags("cl::/bigobj")
+    set_pcxxheader("src/PCH.h")
+    add_includedirs("src")
+    add_files("src/**.cpp")
+    add_headerfiles("src/**.h")
+
+    -- dist/: mod-folder layout (SKSE/Plugins/*.dll + Shaders/) ready to zip or point MO2 at
+    after_build(function (target)
+        local dist = path.join(os.projectdir(), "dist", "LiteShaders")
+        -- package first: copying package/SKSE over dist/SKSE afterwards replaced the folder and dropped the DLL (0.10.1).
+        -- Fresh dist, then each top-level folder copied into it by name: `os.cp("package/*", dist)` into a missing dist
+        -- flattened Shaders\ to the mod root (0.10.1 / 0.10.2 shipped no Data\Shaders\..., every replica failed).
+        os.tryrm(dist)
+        os.mkdir(dist)
+        for _, dir in ipairs(os.dirs(path.join(os.projectdir(), "package", "*"))) do
+            os.cp(dir, dist)
+        end
+        os.mkdir(path.join(dist, "SKSE", "Plugins"))
+        os.tryrm(path.join(dist, "SKSE", "Plugins", "LiteShaders.*"))  -- pre-0.5.1 name; both loading = two copies
+        os.cp(target:targetfile(), path.join(dist, "SKSE", "Plugins"))
+        local pdb = target:symbolfile()
+        if pdb and os.isfile(pdb) then os.cp(pdb, path.join(dist, "SKSE", "Plugins")) end
+        print("dist -> %s", dist)
+    end)
+target_end()

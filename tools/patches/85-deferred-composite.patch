@@ -1,0 +1,88 @@
+diff --git a/DeferredCompositeCS.hlsl b/DeferredCompositeCS.hlsl
+index 081354e..b56f902 100644
+--- a/DeferredCompositeCS.hlsl
++++ b/DeferredCompositeCS.hlsl
+@@ -110,6 +110,23 @@ float SampleSSGIAO(uint2 pixCoord)
+ }
+ #endif
+ 
++#if defined(LS_SSGI)
++// LiteShaders SSGI = the pre-NRD CS port (src/Features/ScreenSpaceGI.cpp): Bottled a4085e248^ DeferredCompositeCS.hlsl
++// SampleSSGI on LiteShaders' AO / IL Y / IL CoCg at t25-t27 (src/Deferred.cpp kSSGISlot; unbound = SSGI idle this frame),
++// apply amounts LiteParams::SSGI.y (AO) / .z (IL) as in the forward apply (LiteShaders/SSGI/SSGIApply.hlsli)
++#	include "LiteShaders/LiteParams.hlsli"
++Texture2D<float> LsSsgiAoTexture : register(t25);
++Texture2D<float4> LsSsgiYTexture : register(t26);
++Texture2D<float2> LsSsgiCoCgTexture : register(t27);
++
++void SampleLsSSGI(uint2 pixCoord, float3 normalWS, out float ao, out float3 il)
++{
++	ao = 1 - LsSsgiAoTexture[pixCoord];
++	float ssgiIlY = SphericalHarmonics::SHHallucinateZH3Irradiance(LsSsgiYTexture[pixCoord], normalWS);
++	il = max(0, Color::YCoCgToRGB(float3(ssgiIlY, LsSsgiCoCgTexture[pixCoord]))) * LiteParams::SSGI.z;
++}
++#endif
++
+ #if defined(SSR)
+ Texture2D<float4> SsrTexture : register(t13);
+ 
+@@ -192,7 +209,46 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ 
+ 	float ssgiAo = 1.0;
+ 
+-#if defined(SSGI)
++#if defined(LS_SSGI)
++	// Bottled a4085e248^ composite SSGI block (non-IBL ambient: the composite IBL branch needs Dynamic Cubemaps)
++	uint2 lsSsgiSize;
++	LsSsgiAoTexture.GetDimensions(lsSsgiSize.x, lsSsgiSize.y);
++	if (lsSsgiSize.x != 0 && abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6) {
++		float3 ssgiIl;
++		SampleLsSSGI(dispatchID.xy, normalWS, ssgiAo, ssgiIl);
++
++		// Masks2.x stores 1 - vertexAO; the ambient already carries vertex AO, so it is not applied twice
++		float vertexAO = 1.0 - Masks2Texture[dispatchID.xy].x;
++		ssgiAo = saturate(ssgiAo / max(vertexAO, EPSILON_DIVISION));
++		ssgiAo = lerp(1.0, ssgiAo, LiteParams::SSGI.y);
++
++		float3 linAlbedo = ColorManagement::SceneToLinear(albedo / Color::PBRLightingScale);
++		float3 multiBounceSSGIAo = MultiBounceAO(linAlbedo, ssgiAo);
++
++		// the ambient the Lighting PS added: vanilla DALC chroma x albedo, luma from MASKS.z
++		float3 directionalAmbientColor = Color::Ambient(max(0, SharedData::GetAmbient(normalWS))) * albedo;
++		directionalAmbientColor = Color::RGBToYCoCg(directionalAmbientColor);
++		directionalAmbientColor.x = MasksTexture[dispatchID.xy].z;
++		directionalAmbientColor = max(0, Color::YCoCgToRGB(directionalAmbientColor));
++
++		float maxScale = 1.0;
++		if (directionalAmbientColor.x > 0.0)
++			maxScale = min(maxScale, diffuseColor.x / directionalAmbientColor.x);
++		if (directionalAmbientColor.y > 0.0)
++			maxScale = min(maxScale, diffuseColor.y / directionalAmbientColor.y);
++		if (directionalAmbientColor.z > 0.0)
++			maxScale = min(maxScale, diffuseColor.z / directionalAmbientColor.z);
++		directionalAmbientColor *= maxScale;
++
++		diffuseColor = max(0.0, diffuseColor - directionalAmbientColor);
++		diffuseColor = ColorManagement::SceneColor::ScaleByLinear(diffuseColor, sqrt(multiBounceSSGIAo));
++		directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, multiBounceSSGIAo);
++		diffuseColor += directionalAmbientColor;
++		linDiffuseColor = ColorManagement::SceneToLinear(diffuseColor);
++
++		linDiffuseColor += ssgiIl * linAlbedo;
++	}
++#elif defined(SSGI)
+ 	if (abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6 && SharedData::ssgiSettings.Enabled != 0) {
+ 		float3 multiBounceSSGIAo = 1.0;
+ 		ssgiAo = SampleSSGIAO(dispatchID.xy);
+@@ -372,7 +428,10 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ 			}
+ #	endif
+ 
+-#	if defined(SSGI)
++#	if defined(LS_SSGI)
++			// Bottled specular occlusion from the SSGI AO (ssgiAo = 1 when SSGI was idle: no change)
++			finalIrradiance *= GetSpecularOcclusionFromAmbientOcclusion(saturate(dot(normalWS, V)), ssgiAo, roughness);
++#	elif defined(SSGI)
+ 			if (SharedData::ssgiSettings.Enabled != 0) {
+ 				float ssgiSpecAo = GetSpecularOcclusionFromAmbientOcclusion(saturate(dot(normalWS, V)), ssgiAo, roughness);
+ 				finalIrradiance *= ssgiSpecAo;

@@ -1,0 +1,274 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 3cda5b1..7ca0e0e 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1121,6 +1121,11 @@ bool UseSkylightingShadowVisibility()
+ #		include "NightEye/NightEye.hlsli"
+ #	endif
+ 
++#	if defined(DEFERRED)
++// LiteShaders fully deferred lights, phases 1-2: which lights this shader leaves to the screen-space pass
++#		include "LiteShaders/ERDeferredLights.hlsli"
++#	endif
++
+ #	if defined(FUR_SHELLS) && !defined(FUR_SHELLS_DEPTH)
+ [earlydepthstencil]
+ #	endif
+@@ -2250,6 +2255,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #	endif
+ 
+ 	float3 screenSpaceNormal = normalize(FrameBuffer::WorldToView(worldNormal, false));
++#	if defined(DEFERRED)
++	// LiteShaders deferred lights: the normal the G-buffer gets; a pixel whose lighting normal changes later (snow) stays forward
++	const float3 lsGBufferNormal = worldNormal.xyz;
++#	endif
+ #	if defined(TRUE_PBR)
+ 	// Lighting uses the face-oriented normal. Deferred reflections need it facing the camera.
+ 	if (thinSurfaceNormals)
+@@ -2873,6 +2882,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	float3 cloudScatterColor = dirLightColor;
+ 	float cloudScatter = 0.0;
++#	if defined(DEFERRED)
++	const float3 lsSunColorBase = dirLightColor;  // deferred lights: caustics / world shadow below keep the sun forward
++#	endif
+ 
+ #	if defined(WATER_EFFECTS)
+ 	if (inWorld || inReflection)
+@@ -2964,6 +2976,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
++#	if defined(DEFERRED)
++	const float lsPreSelfShadow = dirDetailedShadow;  // deferred lights: the sun self-shadow (parallax x NMS) goes to MASKS2.z
++#	endif
+ #	if defined(EMAT) && (defined(SKINNED) || !defined(MODELSPACENORMALS))
+ 	[branch] if (inWorld && parallaxShadowsEnabled)
+ 	{
+@@ -3004,6 +3019,21 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
++#	if defined(DEFERRED)
++	// deferred lights: the sun's self-shadow (the factor the blocks above added), and whether point lights would ray-march
++	// their own per-light parallax / normal-map shadow in the cluster loop (then the pixel keeps every light forward)
++	const float lsSunSelfShadow = lsPreSelfShadow > 0.0 ? saturate(dirDetailedShadow / lsPreSelfShadow) : 1.0;
++	bool lsPerLightSelfShadow = false;
++#		if defined(EMAT) && (defined(SKINNED) || !defined(MODELSPACENORMALS)) && defined(PARALLAX)
++	lsPerLightSelfShadow = parallaxShadowsEnabled && SharedData::extendedMaterialSettings.EnableParallax;  // the loop's own test
++#		elif defined(EMAT) && (defined(SKINNED) || !defined(MODELSPACENORMALS)) && defined(LANDSCAPE)
++	lsPerLightSelfShadow = parallaxShadowsEnabled && hasTerrainParallaxShadow;
++#		endif
++#		if defined(EMAT_NMS)
++	lsPerLightSelfShadow = lsPerLightSelfShadow || nmsStrength > 0.0;
++#		endif
++#	endif
++
+ #	if defined(CS_HAIR_SHADING)
+ 	if (SharedData::hairSpecularSettings.Enabled) {
+ 		vertexNormal.xyz = worldNormal.xyz;
+@@ -3030,6 +3060,61 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
++#	if defined(DEFERRED)
++	// LiteShaders fully deferred lights (LiteShaders/ERDeferredLights.hlsli, research sections 3.4 / 4): this pixel's sun
++	// and owned point lights come from the screen-space pass only when that pass computes exactly what this shader would;
++	// otherwise every light stays here. One verdict for all enabled phases, so MASKS2.z stays one weight.
++	uint lsDeferReason = LsDeferredLights::ReasonOff;
++	[branch] if (LsDeferredLights::SunOn() || LsDeferredLights::PointsOn())
++	{
++#		if LS_DL_MATERIAL
++		const bool lsMainView = inWorld && !inReflection && FrameBuffer::FrameParams.y != 0;  // y 0 = first person (LLF GetClusterIndex)
++		const bool lsSunMasked = (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::DefShadow) &&
++		                         (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::ShadowDir);
++		bool lsMaterialFlags = HasSoftLighting() || HasRimLighting() || HasBackLighting() ||
++		                       (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0;
++#			if defined(LS_ER_SPEC)
++		lsMaterialFlags = lsMaterialFlags || HasSpecular();  // ER GGX vanilla specular needs glossiness apart from the tint: no channel
++#			endif
++		const bool lsSurfaceChanged = any(worldNormal.xyz != lsGBufferNormal) || any(dirLightColor != lsSunColorBase) || waterRoughnessSpecular < 1.0;
++		const float3 lsFrameSun = SharedData::DirLightColor.xyz;
++		const bool lsSunMismatch = any(abs(DirLightColor.xyz - lsFrameSun) > 1e-3 * max(max(lsFrameSun.x, lsFrameSun.y), max(lsFrameSun.z, 1e-3))) ||
++		                           dot(normalize(DirLightDirection.xyz), SharedData::DirLightDirection.xyz) < 0.99999;
++		const bool lsSun = LsDeferredLights::SunOn();
++		// the pass samples the mask with Bottled's screen transform (FootstepParticlePS.hlsl: VPOS x DynamicResolutionParams2
++		// x 1 / buffer size); this draw's transform is VPOS x DynamicResolutionParams2 x VPOSOffset.xy + VPOSOffset.zw
++		const bool lsShadowUV = all(abs(VPOSOffset - float4(SharedData::BufferDim.zw, 0.0, 0.0)) <= float4(1e-3 * SharedData::BufferDim.zw, 1e-6, 1e-6));
++		lsDeferReason = !lsMainView                                       ? LsDeferredLights::ReasonView :
++		                (lsSun && !lsSunMasked)                           ? LsDeferredLights::ReasonShadowFlags :
++		                (lsSun && !lsShadowUV)                            ? LsDeferredLights::ReasonShadowUV :
++		                lsMaterialFlags                                   ? LsDeferredLights::ReasonMaterialFlags :
++		                lsSurfaceChanged                                  ? LsDeferredLights::ReasonSurface :
++		                (lsSun && lsSunMismatch)                          ? LsDeferredLights::ReasonSunMismatch :
++		                (LsDeferredLights::PointsOn() && lsPerLightSelfShadow) ? LsDeferredLights::ReasonSelfShadow :
++		                                                                    LsDeferredLights::Eligible;
++#		else
++		lsDeferReason = LsDeferredLights::ReasonMaterial;
++#		endif
++	}
++	// MASKS2.z = W x sun self-shadow. A pixel the sun's self-shadow fully darkens stays forward: its forward sun is exactly 0,
++	// and W = 0 there would also hide its point lights from the pass. With point lights on, eligible pixels have no
++	// per-light self-shadow (ReasonSelfShadow), so their sun self-shadow is 1.
++	const float lsSelfShadow = LsDeferredLights::SunOn() ? lsSunSelfShadow : 1.0;
++	const bool lsDefer = lsDeferReason == LsDeferredLights::Eligible && lsSelfShadow > 0.0;
++	const float lsMaskZ = lsDefer ? lsSelfShadow : 0.0;
++	const bool lsDeferSun = lsDefer && LsDeferredLights::SunOn();
++#		if defined(LIGHT_LIMIT_FIX)
++	const bool lsDeferPoints = lsDefer && LsDeferredLights::PointsOn();
++#		endif
++	// debug: the double-count probe keeps owned lights here as well; the difference view evaluates them here into a
++	// separate sum (the forward reference) that does not reach kMAIN
++	const bool lsKeepForward = LsDeferredLights::DebugMode() == LsDeferredLights::DebugDoubleCount;
++	const bool lsEvaluateOwned = lsKeepForward || LsDeferredLights::DebugMode() == LsDeferredLights::DebugDifference;
++	float3 lsOwnedDiffuse = 0.0;
++	float3 lsOwnedSpecular = 0.0;
++	uint lsSkippedPoints = 0;
++#	endif
++
+ 	float3 diffuseColor = 0.0.xxx;
+ 	float3 specularColor = 0.0.xxx;
+ 	float3 transmissionColor = 0.0.xxx;
+@@ -3085,8 +3170,18 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		EvaluateWetnessLighting(wetnessNormal, dirLightContext, waterRoughnessSpecular, wetnessFilmRoughness, dirLightOutput);
+ #	endif
+ 
+-	lightsDiffuseColor += dirLightOutput.diffuse;
+-	lightsSpecularColor += dirLightOutput.specular;
++#	if defined(DEFERRED)
++	// deferred lights phase 1: the pass adds this pixel's sun (eligible materials have no transmission or coat term)
++	if (lsDeferSun) {
++		lsOwnedDiffuse += dirLightOutput.diffuse;
++		lsOwnedSpecular += dirLightOutput.specular;
++	}
++	if (!lsDeferSun || lsKeepForward)
++#	endif
++	{
++		lightsDiffuseColor += dirLightOutput.diffuse;
++		lightsSpecularColor += dirLightOutput.specular;
++	}
+ #	if defined(TRUE_PBR)
+ 	coatLightsDiffuseColor += dirLightOutput.coatDiffuse;
+ #		if defined(LOD_LAND_BLEND)
+@@ -3189,6 +3284,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	[loop] for (uint lightIndex = 0; lightIndex < totalLightCount; lightIndex++)
+ 	{
+ 		LightLimitFix::Light light;
++#			if defined(DEFERRED)
++		bool lsOwned = false;  // deferred lights phase 2: the screen-space pass applies this clustered light
++#			endif
+ 		if (lightIndex < LightLimitFix::NumStrictLights) {
+ 			light = LightLimitFix::StrictLights[lightIndex];
+ 		} else {
+@@ -3197,6 +3295,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 			if (LightLimitFix::IsLightIgnored(light))
+ 				continue;
++#			if defined(DEFERRED)
++			lsOwned = lsDeferPoints && LsDeferredLights::OwnsLight(light.lightFlags);
++			if (lsOwned) {
++				lsSkippedPoints += 1;
++				if (!lsEvaluateOwned)
++					continue;
++			}
++#			endif
+ 		}
+ 
+ 		float3 lightDirection = light.positionWS.xyz - input.WorldPosition.xyz;
+@@ -3320,8 +3426,17 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 			EvaluateWetnessLighting(wetnessNormal, pointLightContext, LightLimitFix::GetSphereLightRoughness(waterRoughnessSpecular, light.sourceRadius, lightDist), wetnessFilmRoughness, pointLightOutput);
+ #			endif
+ 
+-		lightsDiffuseColor += pointLightOutput.diffuse;
+-		lightsSpecularColor += pointLightOutput.specular;
++#			if defined(DEFERRED)
++		if (lsOwned) {  // only reached in the difference / double-count debug views
++			lsOwnedDiffuse += pointLightOutput.diffuse;
++			lsOwnedSpecular += pointLightOutput.specular;
++		}
++		if (!lsOwned || lsKeepForward)
++#			endif
++		{
++			lightsDiffuseColor += pointLightOutput.diffuse;
++			lightsSpecularColor += pointLightOutput.specular;
++		}
+ #			if defined(TRUE_PBR)
+ 		coatLightsDiffuseColor += pointLightOutput.coatDiffuse;
+ #			endif
+@@ -3990,6 +4105,15 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	psout.Reflectance = float4(indirectLobeWeights.specular, psout.Diffuse.w);
+ 	psout.NormalGlossiness = float4(GBuffer::EncodeNormal(screenSpaceNormal), saturate(1.0 - material.Roughness), psout.Diffuse.w);
++#		if LS_DL_MATERIAL
++	// deferred lights: the vanilla specular inputs of the pass (ERDeferredLights.hlsli contract). On these materials
++	// REFLECTANCE is 0 (F0 = 0) and NORMALROUGHNESS.z is 0 (roughness 1) otherwise; the composite zeroes REFLECTANCE again
++	[branch] if (lsMaskZ > 0.0)
++	{
++		psout.Reflectance.xyz = material.SpecularColor * material.Glossiness * (HasSpecular() ? MaterialData.y : 1.0);
++		psout.NormalGlossiness.z = LsDeferredLights::EncodeShininess(material.Shininess);
++	}
++#		endif
+ 
+ #		if defined(SNOW)
+ #			if defined(TRUE_PBR)
+@@ -4029,6 +4153,20 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	// LiteShaders: .y = the vanilla SSR mask the forward path writes to the normal target's w (MASKS2 is R16G16 there);
+ 	// the composite copies it back, so vanilla SSR and ER Reflections keep their mask (src/Deferred.cpp)
+ 	psout.Masks2 = float4(1.0 - vertexAO, SSRParams.w * smoothstep(SSRParams.x - 1e-5, SSRParams.y, normal.w), 0, psout.Diffuse.w);
++	// LiteShaders deferred lights: .z = W x sun self-shadow (MASKS2 is RGBA16_UNORM while a phase is on, src/Deferred.cpp)
++	psout.Masks2.z = lsMaskZ;
++	// debug views (the debug output pass repaints the frame, so the payloads may replace real data): MASKS2.y = 1 marks a
++	// Lighting payload (no other writer stores 1 there), MASKS2.x carries it; the difference view puts the forward
++	// evaluation of the owned lights into kMAIN / SPECULAR at their own storage precision
++	[branch] if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugEligibility)
++		psout.Masks2.xy = float2(lsDeferReason / LsDeferredLights::ReasonScale, 1.0);
++	else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugLightCount)
++		psout.Masks2.xy = float2(LsDeferredLights::PackCounts(lsSkippedPoints, lsDeferSun), 1.0);
++	else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugDifference && lsDefer) {
++		psout.Masks2.y = 1.0;
++		psout.Diffuse.xyz = lsOwnedDiffuse * outputAlbedo;
++		psout.Specular.xyz = lsOwnedSpecular * (HasSpecular() ? MaterialData.y : 1.0);
++	}
+ 
+ 	// Additive layers (e.g. weapon blood sheen) only add light, so keep the normals and glossiness beneath them
+ 	const bool additiveLighting = Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting;
+diff --git a/DeferredCompositeCS.hlsl b/DeferredCompositeCS.hlsl
+index b56f902..6b1b033 100644
+--- a/DeferredCompositeCS.hlsl
++++ b/DeferredCompositeCS.hlsl
+@@ -12,7 +12,14 @@ Texture2D<float3> SpecularTexture : register(t0);
+ Texture2D<unorm float3> AlbedoTexture : register(t1);
+ Texture2D<unorm float3> NormalRoughnessTexture : register(t2);
+ Texture2D<float3> MasksTexture : register(t3);
++#if defined(LS_DEFERRED_LIGHTS)
++// LiteShaders deferred lights (src/Features/DeferredLights.cpp): MASKS2 is RGBA16, .z = deferred-lit weight; the pass's
++// specular (ERDeferredLightsCS.hlsl) comes in at t28 (unbound = the pass did not run this frame)
++Texture2D<unorm float4> Masks2Texture : register(t14);
++Texture2D<float3> LsDeferredSpecular : register(t28);
++#else
+ Texture2D<unorm float2> Masks2Texture : register(t14);  // LiteShaders: .y = vanilla SSR mask (MASKS2 R16G16, src/Deferred.cpp)
++#endif
+ 
+ RWTexture2D<float4> MainRW : register(u0);
+ RWTexture2D<float4> NormalTAAMaskSpecularMaskRW : register(u1);
+@@ -170,6 +177,9 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ 
+ 	float3 diffuseColor = PreExposure::Decode(MainRW[dispatchID.xy].xyz);
+ 	float3 specularColor = PreExposure::Decode(SpecularTexture[dispatchID.xy]);
++#if defined(LS_DEFERRED_LIGHTS)
++	specularColor += PreExposure::Decode(LsDeferredSpecular[dispatchID.xy]);  // the screen-space lights' specular
++#endif
+ #if defined(CAPSULE_SHADOWS)
+ 	specularColor *= capsuleVisibility.y;
+ #endif
+@@ -331,6 +341,10 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ #if defined(DYNAMIC_CUBEMAPS)
+ 
+ 	float3 reflectance = ReflectanceTexture[dispatchID.xy];
++#	if defined(LS_DEFERRED_LIGHTS)
++	if (Masks2Texture[dispatchID.xy].z > 0.0)
++		reflectance = 0.0;  // deferred-lit vanilla pixel: REFLECTANCE carried the specular tint (forward value there is 0)
++#	endif
+ 
+ 	if (any(reflectance > 0.0)) {
+ 		float3 V = -normalize(positionWS.xyz);

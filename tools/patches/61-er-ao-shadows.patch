@@ -1,0 +1,162 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 716aa1d..cbbfc6b 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1099,6 +1099,10 @@ bool UseSkylightingShadowVisibility()
+ #		include "LiteShaders/ERLightRig.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_AO)
++#		include "LiteShaders/ERAO/ERAOApply.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -3004,6 +3008,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		dirSoftShadow = skylightingShadowVisibility;
+ #	endif
+ 
++#	if defined(LS_ER_AO)
++	// ER AO + contact shadows (x AO, y sun contact shadow), applied per light term through the ER rig weights
++	const float2 erAOShadow = LsERAO::Get(input.Position, inWorld && !inReflection);
++	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
++#	endif
++
+ #	if defined(TRUE_PBR)
+ 	[branch] if (isFoliage && (PBRFlags & PBR::Flags::Subsurface) != 0)
+ 	{
+@@ -3054,6 +3064,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	dirLightOutput.diffuse += ERMaterials::FoliageDirect(dirLightContext, input.Color.xyz) * Color::BRDFScale;
+ #	endif
+ 	dirLightOutput.transmission *= dirTransmissionContactShadow;
++#	if defined(LS_ER_AO)
++	{
++		const float erKeyAO = lerp(1.0, erAOShadow.x, LiteParams::RigKey.y);  // direct light keeps most of its energy
++		dirLightOutput.diffuse *= erKeyAO;
++		dirLightOutput.specular *= erKeyAO;
++		dirLightOutput.transmission *= erKeyAO;
++	}
++#	endif
+ #	if defined(WETNESS_EFFECTS)
+ 	if (waterRoughnessSpecular < 1)
+ 		EvaluateWetnessLighting(wetnessNormal, dirLightContext, waterRoughnessSpecular, wetnessFilmRoughness, dirLightOutput);
+@@ -3330,7 +3348,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ 		const float3 rigSkyAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, 1, 1.0))));
+ 		const float3 rigGroundAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, -1, 1.0))));
+-		ERRig::Evaluate(lightsDiffuseColor, lightsSpecularColor, rigSurface, DirLightDirection.xyz, dirLightColor, rigSkyAmbient, rigGroundAmbient, 1.0, SharedData::InInterior);
++#		if defined(LS_ER_AO)
++		const float rigAO = erAOShadow.x;
++#		else
++		const float rigAO = 1.0;
++#		endif
++		ERRig::Evaluate(lightsDiffuseColor, lightsSpecularColor, rigSurface, DirLightDirection.xyz, dirLightColor, rigSkyAmbient, rigGroundAmbient, rigAO, SharedData::InInterior);
+ 	}
+ #	endif
+ 
+@@ -3478,6 +3501,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, input.PreviousWorldPosition, ambientNormal, vertexAO);
+ #	endif
+ 
++#	if defined(LS_ER_AO)
++	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#	endif
++
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, ambientNormal);
+ 
+ 	float3 reflectionDiffuseColor = diffuseColor + directionalAmbientColor;
+@@ -3517,6 +3544,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #	endif
+ 	GetIndirectLobeWeights(indirectLobeWeights, indirectContext, material,
+ 		uvOriginal);
++#	if defined(LS_ER_AO)
++	indirectLobeWeights.specular *= lerp(1.0, erAOShadow.x, LiteParams::RigMisc.y);
++#	endif
+ 
+ #	if defined(WETNESS_EFFECTS)
+ #		if defined(DYNAMIC_CUBEMAPS)
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 7c6f4eb..f0015d0 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -454,6 +454,10 @@ cbuffer AlphaTestRefCB : register(b11)
+ #		include "LiteShaders/SSGI/SSGIApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)  // b13 rig weights
++#		include "LiteShaders/ERAO/ERAOApply.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -677,6 +681,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 			dot(faceNormal, SharedData::DirLightDirection.xyz));
+ #				endif  // SCREEN_SPACE_SHADOWS
+ 
++#				if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	const bool erMainView = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection);
++	const float2 erAOShadow = LsERAO::Get(input.HPosition, erMainView);
++	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
++#				endif
++
+ #				if defined(SNOW_COVER)
+ 	if (SharedData::snowCoverSettings.EnableSnowCover) {
+ #					if defined(SKYLIGHTING)
+@@ -780,6 +790,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		directionalAmbientColor = 0;
+ #				if defined(LS_SSGI) && !defined(GRASS_OPTIMIZATIONS)
+ 	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
++#				endif
++#				if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
+ #				endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 	directColor += indirectLobes.diffuse * directionalAmbientColor;
+@@ -1071,6 +1084,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 			dot(faceNormal, SharedData::DirLightDirection.xyz));
+ #				endif  // SCREEN_SPACE_SHADOWS
+ 
++#				if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	const bool erMainView = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection);
++	const float2 erAOShadow = LsERAO::Get(input.HPosition, erMainView);
++	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
++#				endif
++
+ 	float3 diffuseColor = 0;
+ 	float3 specularColor = 0;
+ 
+@@ -1226,6 +1245,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
+ #				endif
+ 
++#				if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#				endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 
+ 	float3 reflectance = 0;
+@@ -1384,6 +1406,12 @@ PS_OUTPUT main(PS_INPUT input)
+ 		dirDetailedShadow *= ScreenSpaceShadows::GetScreenSpaceShadow(input.HPosition.xyz, screenUV, screenNoise);
+ #			endif  // SCREEN_SPACE_SHADOWS
+ 
++#			if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	const bool erMainView = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection);
++	const float2 erAOShadow = LsERAO::Get(input.HPosition, erMainView);
++	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
++#			endif
++
+ 	float3 diffuseColor = dirLightColor * dirDetailedShadow * input.DirLightAngle;
+ 
+ #			if defined(LIGHT_LIMIT_FIX)
+@@ -1467,6 +1495,9 @@ PS_OUTPUT main(PS_INPUT input)
+ 	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
+ #			endif
+ 
++#			if defined(LS_ER_AO) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#			endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 
+ 	float3 albedo = baseColor.xyz * vertexColor;

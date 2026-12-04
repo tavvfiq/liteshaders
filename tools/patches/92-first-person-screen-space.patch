@@ -1,0 +1,27 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 65fce06..1f06bfe 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -2941,8 +2941,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		// that surface (alpha blended, not in the prepass) keeps its shadow (same test as the hair path below)
+ 		const float sssSceneDepth = SharedData::GetScreenDepth(SharedData::DepthTexture.Load(int3(input.Position.xy, 0)).x);
+ 		const float sssFragmentDepth = SharedData::GetScreenDepth(input.Position.z);
+-		// reflections / non-world views do not draw the main view: the texture is not theirs
+-		const float sssSurfaceMatch = (inWorld && !inReflection) ? saturate(1.0 - abs(sssFragmentDepth - sssSceneDepth) / max(0.02 * sssSceneDepth, 1.0)) : 0.0;
++		// reflections / non-world views do not draw the main view: the texture is not theirs. Nor first person
++		// (FrameParams.y 0, 0.23.5): its depth is in the first-person range, the texture holds the world behind the hands
++		const float sssSurfaceMatch = (inWorld && !inReflection && FrameBuffer::FrameParams.y != 0) ? saturate(1.0 - abs(sssFragmentDepth - sssSceneDepth) / max(0.02 * sssSceneDepth, 1.0)) : 0.0;
+ #		else
+ 		const float sssSurfaceMatch = 1.0;
+ #		endif
+@@ -3050,7 +3051,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ #	if defined(LS_ER_AO)
+ 	// ER AO + contact shadows (x AO, y sun contact shadow), applied per light term through the ER rig weights
+-	const float2 erAOShadow = LsERAO::Get(input.Position, inWorld && !inReflection);
++	// not first person (FrameParams.y 0, 0.23.5): the AO / contact-shadow texture holds the world behind the hands
++	// (user screenshot 2026-12-04: fern shapes printed on the forearm; Bottled has no ER AO)
++	const float2 erAOShadow = LsERAO::Get(input.Position, inWorld && !inReflection && FrameBuffer::FrameParams.y != 0);
+ 	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
+ #	endif
+ 

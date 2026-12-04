@@ -1,0 +1,163 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index ce8d337..01844bf 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3028,6 +3028,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	lsPerLightSelfShadow = parallaxShadowsEnabled && SharedData::extendedMaterialSettings.EnableParallax;  // the loop's own test
+ #		elif defined(EMAT) && (defined(SKINNED) || !defined(MODELSPACENORMALS)) && defined(LANDSCAPE)
+ 	lsPerLightSelfShadow = parallaxShadowsEnabled && hasTerrainParallaxShadow;
++#		elif defined(EMAT) && (defined(SKINNED) || !defined(MODELSPACENORMALS)) && defined(TRUE_PBR) && !defined(EMAT_ENVMAP) && !defined(LODLANDSCAPE) && !defined(FACEGEN)
++	lsPerLightSelfShadow = parallaxShadowsEnabled && PBRParallax;  // the loop's True PBR parallax test
+ #		endif
+ #		if defined(EMAT_NMS)
+ 	lsPerLightSelfShadow = lsPerLightSelfShadow || nmsStrength > 0.0;
+@@ -3065,15 +3067,29 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	// and owned point lights come from the screen-space pass only when that pass computes exactly what this shader would;
+ 	// otherwise every light stays here. One verdict for all enabled phases, so MASKS2.z stays one weight.
+ 	uint lsDeferReason = LsDeferredLights::ReasonOff;
++#		if LS_DL_PBR_MATERIAL
++	// True PBR ("Include True PBR", NOTES-dlight-pbr.md): the material this pixel stores for the pass (ERDeferredLights.hlsli
++	// contract): C, AO, metallic, specular level, and the G-buffer normal the pass decodes (the forward lights of an owned
++	// pixel use these snapped values below, so both paths light from identical inputs)
++	const float3 lsPbrC = linearBaseColor * pbrVertexColor;  // the material setup's C (base colour x PBR vertex colour)
++	const float2 lsPbrNormalEncoded = GBuffer::EncodeNormal(screenSpaceNormal);  // NORMALROUGHNESS.xy (R10G10B10A2_UNORM)
++	const float3 lsPbrNormal = normalize(FrameBuffer::ViewToWorld(GBuffer::DecodeNormal(float2(LsDeferredLights::SnapUnorm10(lsPbrNormalEncoded.x),
++		LsDeferredLights::SnapUnorm10(lsPbrNormalEncoded.y))), false));
++#		endif
+ 	[branch] if (LsDeferredLights::SunOn() || LsDeferredLights::PointsOn())
+ 	{
+-#		if LS_DL_MATERIAL
++#		if LS_DL_MATERIAL || LS_DL_PBR_MATERIAL
+ 		const bool lsMainView = inWorld && !inReflection && FrameBuffer::FrameParams.y != 0;  // y 0 = first person (LLF GetClusterIndex)
+ 		const bool lsSunMasked = (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::DefShadow) &&
+ 		                         (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::ShadowDir);
++#			if LS_DL_PBR_MATERIAL
++		// the True PBR lobe ignores rim / soft / back lighting (Common/PBR.hlsli); additive layers stay forward
++		bool lsMaterialFlags = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0;
++#			else
+ 		bool lsMaterialFlags = HasSoftLighting() || HasRimLighting() || HasBackLighting() ||
+ 		                       (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0;
+-#			if defined(LS_ER_SPEC)
++#			endif
++#			if defined(LS_ER_SPEC) && !defined(TRUE_PBR)
+ 		lsMaterialFlags = lsMaterialFlags || HasSpecular();  // ER GGX vanilla specular needs glossiness apart from the tint: no channel
+ #			endif
+ 		const bool lsSurfaceChanged = any(worldNormal.xyz != lsGBufferNormal) || any(dirLightColor != lsSunColorBase) || waterRoughnessSpecular < 1.0;
+@@ -3084,6 +3100,34 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		// the pass samples the mask with Bottled's screen transform (FootstepParticlePS.hlsl: VPOS x DynamicResolutionParams2
+ 		// x 1 / buffer size); this draw's transform is VPOS x DynamicResolutionParams2 x VPOSOffset.xy + VPOSOffset.zw
+ 		const bool lsShadowUV = all(abs(VPOSOffset - float4(SharedData::BufferDim.zw, 0.0, 0.0)) <= float4(1e-3 * SharedData::BufferDim.zw, 1e-6, 1e-6));
++#			if LS_DL_PBR_MATERIAL
++		// True PBR checks: a lobe the pass does not model (PBRFlags; on LANDSCAPE PBRFlags holds the terrain tile flags and
++		// glint is a compile-time exclusion), values the stored formats cannot hold, a material changed after its setup (snow
++		// cover, packed snow, ...: base colour / F0 no longer what C / metallic / specular level give) or darkened by wetness
++		// after the direct light, and a reflection the horizon occludes (needs the vertex normal)
++		float3 lsPbrBase, lsPbrF0;
++		LsDeferredLights::PbrMaterial(lsPbrC, material.Metallic, rawRMAOS.w, lsPbrBase, lsPbrF0);
++#				if defined(LANDSCAPE)
++		const bool lsPbrLobe = false;
++#				else
++		const bool lsPbrLobe = (PBRFlags & LsDeferredLights::PbrLobeFlags) != 0;
++#				endif
++		const bool lsPbrRange = any(lsPbrC < 0.0) || any(lsPbrC > 1.0) || material.AO < 0.0 || rawRMAOS.w < 0.0;
++		bool lsPbrChanged = any(abs(material.BaseColor - lsPbrBase) > 1e-4 * max(abs(lsPbrBase), 1.0)) ||
++		                    any(abs(material.F0 - lsPbrF0) > 1e-4 * max(abs(lsPbrF0), 1.0));
++#				if defined(WETNESS_EFFECTS)
++		lsPbrChanged = lsPbrChanged || wetnessState.glossinessAlbedo > 0.0 || rippleShade != 1.0;  // ApplySurfaceWetnessAlbedo below
++#				endif
++		const bool lsPbrHorizon = SharedData::truePBRSettings.EnableHorizonOcclusion != 0 &&
++		                          SpecularHorizonOcclusion(normalize(lsPbrNormal), normalize(viewDirection), normalize(vertexNormal.xyz)) < 1.0;
++		const uint lsPbrReason = lsPbrLobe    ? LsDeferredLights::ReasonPbrLobe :
++		                         lsPbrRange   ? LsDeferredLights::ReasonPbrRange :
++		                         lsPbrChanged ? LsDeferredLights::ReasonSurface :
++		                         lsPbrHorizon ? LsDeferredLights::ReasonPbrHorizon :
++		                                        LsDeferredLights::Eligible;
++#			else
++		const uint lsPbrReason = LsDeferredLights::Eligible;
++#			endif
+ 		lsDeferReason = !lsMainView                                       ? LsDeferredLights::ReasonView :
+ 		                (lsSun && !lsSunMasked)                           ? LsDeferredLights::ReasonShadowFlags :
+ 		                (lsSun && !lsShadowUV)                            ? LsDeferredLights::ReasonShadowUV :
+@@ -3091,7 +3135,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		                lsSurfaceChanged                                  ? LsDeferredLights::ReasonSurface :
+ 		                (lsSun && lsSunMismatch)                          ? LsDeferredLights::ReasonSunMismatch :
+ 		                (LsDeferredLights::PointsOn() && lsPerLightSelfShadow) ? LsDeferredLights::ReasonSelfShadow :
+-		                                                                    LsDeferredLights::Eligible;
++		                                                                    lsPbrReason;
++#			if LS_DL_PBR_MATERIAL
++		if (!LsDeferredLights::PbrOn())
++			lsDeferReason = LsDeferredLights::ReasonMaterial;  // "Include True PBR" off: True PBR stays forward, as before
++#			endif
+ #		else
+ 		lsDeferReason = LsDeferredLights::ReasonMaterial;
+ #		endif
+@@ -3103,6 +3151,24 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	const bool lsDefer = lsDeferReason == LsDeferredLights::Eligible && lsSelfShadow > 0.0;
+ 	const float lsMaskZ = lsDefer ? lsSelfShadow : 0.0;
+ 	const bool lsDeferSun = lsDefer && LsDeferredLights::SunOn();
++#		if LS_DL_PBR_MATERIAL
++	// True PBR owned pixel: from here on (every forward light, the indirect weights, the G-buffer) the material and normal
++	// are the values the G-buffer stores (10-bit unorm C / 1 - roughness / normal, R11G11B10 AO / metallic / specular level),
++	// so the pass, which reads them back, evaluates the same inputs (shortcut: V and the light vectors still come from the
++	// interpolated position here and from depth in the pass; sub-ulp, upgrade only if the difference view shows them)
++	float3 lsPbrStoreC = 0.0, lsPbrStoreAMS = 0.0;
++	[branch] if (lsDefer)
++	{
++		lsPbrStoreC = float3(LsDeferredLights::SnapUnorm10(lsPbrC.x), LsDeferredLights::SnapUnorm10(lsPbrC.y), LsDeferredLights::SnapUnorm10(lsPbrC.z));
++		lsPbrStoreAMS = float3(LsDeferredLights::SnapSmallFloat(material.AO, 6), LsDeferredLights::SnapSmallFloat(material.Metallic, 6),
++			LsDeferredLights::SnapSmallFloat(rawRMAOS.w, 5));
++		material.AO = lsPbrStoreAMS.x;
++		material.Metallic = lsPbrStoreAMS.y;
++		LsDeferredLights::PbrMaterial(lsPbrStoreC, lsPbrStoreAMS.y, lsPbrStoreAMS.z, material.BaseColor, material.F0);
++		material.Roughness = 1.0 - LsDeferredLights::SnapUnorm10(saturate(1.0 - material.Roughness));
++		worldNormal = lsPbrNormal;
++	}
++#		endif
+ #		if defined(LIGHT_LIMIT_FIX)
+ 	const bool lsDeferPoints = lsDefer && LsDeferredLights::PointsOn();
+ #		endif
+@@ -4121,6 +4187,16 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		psout.Reflectance.xyz = material.SpecularColor * material.Glossiness * (HasSpecular() ? MaterialData.y : 1.0);
+ 		psout.NormalGlossiness.z = LsDeferredLights::EncodeShininess(material.Shininess);
+ 	}
++#		elif LS_DL_PBR_MATERIAL
++	// deferred lights, True PBR (ERDeferredLights.hlsli contract): the raw material until the light pass writes the lobe
++	// weights back; normal and 1 - roughness as the exact unorm values the forward lights used (no conversion rounding left)
++	[branch] if (lsMaskZ > 0.0)
++	{
++		psout.Albedo.xyz = lsPbrStoreC;
++		psout.Reflectance.xyz = lsPbrStoreAMS;
++		psout.NormalGlossiness.xyz = float3(LsDeferredLights::SnapUnorm10(lsPbrNormalEncoded.x), LsDeferredLights::SnapUnorm10(lsPbrNormalEncoded.y),
++			LsDeferredLights::SnapUnorm10(saturate(1.0 - material.Roughness)));
++	}
+ #		endif
+ 
+ #		if defined(SNOW)
+@@ -4163,6 +4239,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	psout.Masks2 = float4(1.0 - vertexAO, SSRParams.w * smoothstep(SSRParams.x - 1e-5, SSRParams.y, normal.w), 0, psout.Diffuse.w);
+ 	// LiteShaders deferred lights: .z = W x sun self-shadow (MASKS2 is RGBA16_UNORM while a phase is on, src/Deferred.cpp)
+ 	psout.Masks2.z = lsMaskZ;
++#		if LS_DL_PBR_MATERIAL
++	// True PBR: MASKS.y = PbrMarker says ALBEDO / REFLECTANCE hold the raw material and the owned weight is the PBR model's
++	// (no subsurface here, so .xy were 0); the light pass rewrites them and clears MASKS2.z, so the composite keeps this
++	// pixel's REFLECTANCE (ERDeferredLights.hlsli contract)
++	if (lsMaskZ > 0.0)
++		psout.Masks.y = LsDeferredLights::PbrMarker;
++#		endif
+ 	// debug views (the debug output pass repaints the frame, so the payloads may replace real data): MASKS2.y = 1 marks a
+ 	// Lighting payload (no other writer stores 1 there), MASKS2.x carries it; the difference view puts the forward
+ 	// evaluation of the owned lights into kMAIN / SPECULAR at their own storage precision
+@@ -4172,8 +4255,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		psout.Masks2.xy = float2(LsDeferredLights::PackCounts(lsSkippedPoints, lsDeferSun), 1.0);
+ 	else if (LsDeferredLights::DebugMode() == LsDeferredLights::DebugDifference && lsDefer) {
+ 		psout.Masks2.y = 1.0;
++#		if defined(TRUE_PBR)
++		psout.Diffuse.xyz = lsOwnedDiffuse * material.BaseColor * Color::PBRLightingScale;  // vertex colour 1, as color above
++		psout.Specular.xyz = lsOwnedSpecular * Color::PBRLightingScale;
++#		else
+ 		psout.Diffuse.xyz = lsOwnedDiffuse * outputAlbedo;
+ 		psout.Specular.xyz = lsOwnedSpecular * (HasSpecular() ? MaterialData.y : 1.0);
++#		endif
+ 	}
+ 
+ 	// Additive layers (e.g. weapon blood sheen) only add light, so keep the normals and glossiness beneath them

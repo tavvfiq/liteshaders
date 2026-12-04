@@ -1,0 +1,21 @@
+diff --git a/LandscapeSeams/LandscapeSeams.hlsli b/LandscapeSeams/LandscapeSeams.hlsli
+index d9291b2..46027f6 100644
+--- a/LandscapeSeams/LandscapeSeams.hlsli
++++ b/LandscapeSeams/LandscapeSeams.hlsli
+@@ -93,9 +93,13 @@ namespace LandscapeSeams
+ 			float4 slice1 = FetchSlice(cell, corners, 1);
+ 			float4 slice2 = FetchSlice(cell, corners, 2);
+ 
+-			weights1 = slice0;
+-			weights2.xy = slice1.xy;
+-			ExtraWeights = float4(slice1.zw, slice2.xy);
++			// LiteShaders: an empty weight map here would draw the quad black; keep the quad's own vertex weights then
++			[branch] if (dot(slice0, 1.0) + dot(slice1, 1.0) + slice2.x + slice2.y > 1e-3)
++			{
++				weights1 = slice0;
++				weights2.xy = slice1.xy;
++				ExtraWeights = float4(slice1.zw, slice2.xy);
++			}
+ 		}
+ 	}
+ }

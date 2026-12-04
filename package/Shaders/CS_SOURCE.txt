@@ -1,0 +1,5 @@
+HLSL in this folder (except LiteShaders/) is copied from Community Shaders / Bottled Shaders,
+GPL-3.0-or-later, https://github.com/community-shaders/skyrim-community-shaders
+source: D:\Modding\bottled-shaders
+commit: 61f728aab5a7385969d1053e05c3494449004232
+files: 346

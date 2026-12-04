@@ -1,0 +1,18 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 8c79364..17576c4 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3928,6 +3928,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	psout.Diffuse.w = alpha;
+ #	endif
+ 
++#	if defined(TERRAIN_BLENDING) && !defined(DEFERRED)
++	// LiteShaders (forward): terrain draws last with alpha blending (src/Features/TerrainBlending.cpp); fade it over
++	// geometry buried just below its surface
++	[flatten] if (SharedData::terrainBlendingSettings.Enabled)
++		psout.Diffuse.w = blendFactorTerrain;
++#	endif
++
+ #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+ 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
+ 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {

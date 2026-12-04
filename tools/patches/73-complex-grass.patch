@@ -1,0 +1,40 @@
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 46563f2..0bc9b5b 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -1379,8 +1379,25 @@ PS_OUTPUT main(PS_INPUT input)
+ 	float skylightingShadowVisibility = 1.0;
+ #		endif
+ 
++	// LiteShaders: ENB complex grass atlas (diffuse top half, normal map bottom half), detected as the GRASS_LIGHTING path
++	// does; sampling the whole atlas drew the normal map as colour (flat blue-purple rocks, user TLP 0.9.1).
++	// shortcut: the normal half is not used for lighting (ER grass lights by terrain normal); read it if blades need it.
++#		ifdef GRASS_OPTIMIZATIONS
++	bool complex = input.IsComplex > 0.5;
++	[branch] if (input.IsComplex < 0.0)
++#		else
++	bool complex = false;
++#		endif
++	{
++		float x, y;
++		TexBaseSampler.GetDimensions(x, y);
++		const float3 complexTest = TexBaseSampler.Load(int3(0, (int)y - 1, 0)).xyz * 2.0 - 1.0;
++		complex = abs(length(complexTest) - 1.0) < SharedData::grassLightingSettings.ComplexGrassThreshold;
++	}
++	const float2 baseUV = float2(input.TexCoord.x, input.TexCoord.y * (complex ? 0.5 : 1.0));
++
+ #		if defined(RENDER_DEPTH)
+-	const float baseAlpha = TexBaseSampler.SampleBias(SampBaseSampler, input.TexCoord.xy, SharedData::MipBias).w;
++	const float baseAlpha = TexBaseSampler.SampleBias(SampBaseSampler, baseUV, SharedData::MipBias).w;
+ 	const float diffuseAlpha = input.Fade * baseAlpha;
+ 	if ((diffuseAlpha - AlphaTestRefRS) < 0) {
+ 		discard;
+@@ -1393,7 +1410,7 @@ PS_OUTPUT main(PS_INPUT input)
+ #			endif
+ 	psout.PS.w = diffuseAlpha;
+ #		else
+-	float4 baseColor = TexBaseSampler.SampleBias(SampBaseSampler, input.TexCoord.xy, SharedData::MipBias);
++	float4 baseColor = TexBaseSampler.SampleBias(SampBaseSampler, baseUV, SharedData::MipBias);
+ 	baseColor.xyz = Color::Albedo(ColorManagement::DiffuseToWorking(baseColor.xyz));
+ #			if defined(DO_ALPHA_TEST)
+ 	const float diffuseAlpha = input.Color.w * baseColor.w;

@@ -1,0 +1,26 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 9dbb8a5..33d0f18 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -912,7 +912,7 @@ float GetSnowParameterY(float texProjTmp, float alpha)
+ #		undef SKYLIGHTING
+ #	endif
+ 
+-#	if defined(SKYLIGHTING)
++#	if defined(SKYLIGHTING) && !defined(LS_SKYLIGHTING_NO_SHADOW_VIS)  // LiteShaders: no shadow-cascade input to the probes
+ #		define SKYLIGHTING_SHADOW_VIS
+ #	endif
+ 
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 612c3ae..40cc4d2 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -434,7 +434,7 @@ cbuffer AlphaTestRefCB : register(b11)
+ 
+ #	define SampColorSampler SampBaseSampler
+ 
+-#	if defined(SKYLIGHTING)
++#	if defined(SKYLIGHTING) && !defined(LS_SKYLIGHTING_NO_SHADOW_VIS)  // LiteShaders: no shadow-cascade input to the probes
+ #		define SKYLIGHTING_SHADOW_VIS
+ #	endif
+ 

@@ -1,0 +1,73 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 33d0f18..01b95a3 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1091,6 +1091,10 @@ bool UseSkylightingShadowVisibility()
+ #		include "IBL/IBL.hlsli"
+ #	endif
+ 
++#	if defined(LS_SSGI)
++#		include "LiteShaders/SSGI/SSGIApply.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -3420,6 +3424,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		directionalAmbientColor = 0;
+ #	endif
+ 
++#	if defined(LS_SSGI)
++	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, input.PreviousWorldPosition, ambientNormal, vertexAO);
++#	endif
++
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, ambientNormal);
+ 
+ 	float3 reflectionDiffuseColor = diffuseColor + directionalAmbientColor;
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 40cc4d2..7c6f4eb 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -450,6 +450,10 @@ cbuffer AlphaTestRefCB : register(b11)
+ #		include "IBL/IBL.hlsli"
+ #	endif
+ 
++#	if defined(LS_SSGI) && !defined(GRASS_OPTIMIZATIONS)  // both use b13
++#		include "LiteShaders/SSGI/SSGIApply.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -774,6 +778,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #				endif
+ 	if (SharedData::ssgiSettings.ReplaceAmbient != 0)
+ 		directionalAmbientColor = 0;
++#				if defined(LS_SSGI) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
++#				endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 	directColor += indirectLobes.diffuse * directionalAmbientColor;
+ 	float3 outputAlbedo = indirectLobes.diffuse;
+@@ -1215,6 +1222,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	if (SharedData::ssgiSettings.ReplaceAmbient != 0)
+ 		directionalAmbientColor = 0;
+ 
++#				if defined(LS_SSGI) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
++#				endif
++
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 
+ 	float3 reflectance = 0;
+@@ -1452,6 +1463,10 @@ PS_OUTPUT main(PS_INPUT input)
+ 		directionalAmbientColor = ImageBasedLighting::GetDiffuseIBL(directionalAmbientColor, -normal, input.WorldPosition.xyz);
+ #			endif
+ 
++#			if defined(LS_SSGI) && !defined(GRASS_OPTIMIZATIONS)
++	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, float4(input.PreviousWorldPosition, 1), normal, 1.0);  // grass: no vertex AO in ambient (CS composite)
++#			endif
++
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 
+ 	float3 albedo = baseColor.xyz * vertexColor;

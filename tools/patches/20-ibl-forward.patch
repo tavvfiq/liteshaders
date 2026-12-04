@@ -1,0 +1,65 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 5028a66..9dbb8a5 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -20,7 +20,7 @@
+ #	define SKIN
+ #endif
+ 
+-#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
++#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL) && !defined(LS_IBL_FORWARD)  // LiteShaders: forward IBL without Dynamic Cubemaps
+ #	undef IBL
+ #endif
+ 
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 352df32..612c3ae 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -17,7 +17,7 @@
+ #	define GRASS
+ #endif  // GRASS_LIGHTING
+ 
+-#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
++#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL) && !defined(LS_IBL_FORWARD)  // LiteShaders: forward IBL without Dynamic Cubemaps
+ #	undef IBL
+ #endif
+ 
+diff --git a/DistantTree.hlsl b/DistantTree.hlsl
+index dfe1b8c..4755c16 100644
+--- a/DistantTree.hlsl
++++ b/DistantTree.hlsl
+@@ -8,7 +8,7 @@
+ #include "Common/Permutation.hlsli"
+ #include "Common/Random.hlsli"
+ #include "Common/SharedData.hlsli"
+-#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
++#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL) && !defined(LS_IBL_FORWARD)  // LiteShaders: forward IBL without Dynamic Cubemaps
+ #	undef IBL
+ #endif
+ 
+diff --git a/Effect.hlsl b/Effect.hlsl
+index 2cfb698..1c2c5d6 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -19,7 +19,7 @@
+ #	define IS_VOLUMETRIC_FOG
+ #endif
+ 
+-#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
++#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL) && !defined(LS_IBL_FORWARD)  // LiteShaders: forward IBL without Dynamic Cubemaps
+ #	undef IBL
+ #endif
+ 
+diff --git a/Particle.hlsl b/Particle.hlsl
+index bda1cf4..b8ed9a6 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -9,7 +9,7 @@
+ #	include "PhysicalSky/Lightning.hlsli"
+ #endif
+ 
+-#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
++#if !defined(DYNAMIC_CUBEMAPS) && defined(IBL) && !defined(LS_IBL_FORWARD)  // LiteShaders: forward IBL without Dynamic Cubemaps
+ #	undef IBL
+ #endif
+ 

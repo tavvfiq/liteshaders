@@ -1,0 +1,170 @@
+diff --git a/Effect.hlsl b/Effect.hlsl
+index e2ddade..1b32047 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -1111,16 +1111,17 @@ PS_OUTPUT main(PS_INPUT input)
+ #	if !defined(MOTIONVECTORS_NORMALS)
+ 		float fogFactor = input.FogParam.w;
+ 		float3 fogColor = input.FogParam.xyz;
+-#		if defined(LS_ER_FOG)
+-		// ER Volumetric Fog composites the main view's fog after the world (no second, vanilla layer here)
+-		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
+-			fogFactor *= 1.0 - saturate(LiteParams::ERFogVanilla.x);
+-#		endif
+ #		if defined(IBL)
+ 	if (SharedData::iblSettings.EnableIBL) {
+ 		fogColor = ImageBasedLighting::GetFogIBLColor(fogColor, input.WorldPosition.xyz);
+ 	}
+ #		endif
++#		if defined(LS_ER_FOG)
++		// ER Volumetric Fog: the effect fogs at its own depth from this frame's volume (the opaque composite ran before
++		// any effect was drawn); vanilla fog whenever the ER fog did not run (main view only)
++		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && LsERFog::Active())
++			LsERFog::VanillaEquivalent(input.WorldPosition.xyz, fogFactor, fogColor);
++#		endif
+ #		if defined(EXP_HEIGHT_FOG)
+ 	float vanillaFogFactor = fogFactor;
+ 	float3 vanillaFogColor = fogColor;
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index cbbfc6b..8c79364 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1103,6 +1103,10 @@ bool UseSkylightingShadowVisibility()
+ #		include "LiteShaders/ERAO/ERAOApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_FOG)
++#		include "LiteShaders/ERFog/ERFogParticle.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -3322,41 +3326,6 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ #	endif
+ 
+-#	if defined(LS_ER_RIG)
+-	// ER light rig: opposite light + sky / ground fills, same convention as the key light (LiteShaders/ERLightRig.hlsli)
+-	[branch] if (inWorld || inReflection)
+-	{
+-		ERRig::Surface rigSurface;
+-		rigSurface.N = normalize(worldNormal.xyz);
+-		rigSurface.V = viewDirection;
+-#		if defined(TRUE_PBR)
+-		rigSurface.F0 = (PBRFlags & PBR::Flags::HairMarschner) != 0 ? 0.0.xxx : material.F0;
+-		rigSurface.roughness = material.Roughness;
+-		rigSurface.wrap = (PBRFlags & PBR::Flags::Subsurface) != 0 ? LiteParams::RigWrap.x : ((PBRFlags & PBR::Flags::Fuzz) != 0 ? LiteParams::RigWrap.y : (isFoliage ? LiteParams::RigWrap.z : 0.0));
+-		rigSurface.ao = material.AO;
+-#		else
+-		rigSurface.F0 = HasSpecular() ? LiteParams::Spec.z * material.SpecularColor * material.Glossiness : 0.0.xxx;
+-		rigSurface.roughness = ShininessToRoughness(material.Shininess);
+-#			if defined(SKIN)
+-		rigSurface.wrap = LiteParams::RigWrap.x;
+-#			elif defined(TREE_ANIM)
+-		rigSurface.wrap = LiteParams::RigWrap.z;
+-#			else
+-		rigSurface.wrap = 0.0;
+-#			endif
+-		rigSurface.ao = 1.0;
+-#		endif
+-		const float3 rigSkyAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, 1, 1.0))));
+-		const float3 rigGroundAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, -1, 1.0))));
+-#		if defined(LS_ER_AO)
+-		const float rigAO = erAOShadow.x;
+-#		else
+-		const float rigAO = 1.0;
+-#		endif
+-		ERRig::Evaluate(lightsDiffuseColor, lightsSpecularColor, rigSurface, DirLightDirection.xyz, dirLightColor, rigSkyAmbient, rigGroundAmbient, rigAO, SharedData::InInterior);
+-	}
+-#	endif
+-
+ 	diffuseColor += lightsDiffuseColor;
+ 	specularColor += lightsSpecularColor;
+ 
+@@ -3501,6 +3470,54 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	directionalAmbientColor = LsSSGI::Apply(directionalAmbientColor, input.PreviousWorldPosition, ambientNormal, vertexAO);
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++	// ER light rig: opposite light + sky / ground fills (LiteShaders/ERLightRig.hlsli). Evaluated once the ambient and
++	// its occlusion are known: the opposite light takes the ambient's occlusion (Skylighting, True PBR vertex AO,
++	// material AO, ER AO), the fills reshape the ambient itself (and so take all of it), so nothing leaks under roofs.
++	[branch] if (inWorld || inReflection)
++	{
++		ERRig::Surface rigSurface;
++		rigSurface.N = normalize(worldNormal.xyz);
++		rigSurface.V = viewDirection;
++#		if defined(TRUE_PBR)
++		rigSurface.F0 = (PBRFlags & PBR::Flags::HairMarschner) != 0 ? 0.0.xxx : material.F0;
++		rigSurface.roughness = material.Roughness;
++		rigSurface.wrap = (PBRFlags & PBR::Flags::Subsurface) != 0 ? LiteParams::RigWrap.x : ((PBRFlags & PBR::Flags::Fuzz) != 0 ? LiteParams::RigWrap.y : (isFoliage ? LiteParams::RigWrap.z : 0.0));
++		rigSurface.ao = material.AO;
++#		else
++		rigSurface.F0 = HasSpecular() ? LiteParams::Spec.z * material.SpecularColor * material.Glossiness : 0.0.xxx;
++		rigSurface.roughness = ShininessToRoughness(material.Shininess);
++#			if defined(SKIN)
++		rigSurface.wrap = LiteParams::RigWrap.x;
++#			elif defined(TREE_ANIM)
++		rigSurface.wrap = LiteParams::RigWrap.z;
++#			else
++		rigSurface.wrap = 0.0;
++#			endif
++		rigSurface.ao = 1.0;  // vanilla materials: vertex AO is in the vertex colour that multiplies all diffuse
++#		endif
++		float rigOcclusion = 1.0;
++#		if defined(SKYLIGHTING)
++		rigOcclusion *= skylightingDiffuse;
++#		endif
++#		if defined(TRUE_PBR)
++		rigOcclusion *= vertexAO;
++#		endif
++#		if defined(LS_ER_AO)
++		const float rigAO = erAOShadow.x;
++#		else
++		const float rigAO = 1.0;
++#		endif
++		const float3 rigSkyAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, 1, 1.0))));
++		const float3 rigGroundAmbient = Color::Ambient(max(0, mul(DirectionalAmbient, float4(0, 0, -1, 1.0))));
++		float3 rigDiffuse = 0.0, rigSpecular = 0.0;
++		ERRig::Evaluate(rigDiffuse, rigSpecular, directionalAmbientColor, rigSurface, DirLightDirection.xyz, dirLightColor, rigSkyAmbient, rigGroundAmbient,
++			rigAO, rigOcclusion, SharedData::InInterior);
++		diffuseColor += rigDiffuse;
++		specularColor += rigSpecular;
++	}
++#	endif
++
+ #	if defined(LS_ER_AO)
+ 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
+ #	endif
+@@ -3758,6 +3775,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 			fogColor = exponentialHeightFog.xyz;
+ 			fogFactor = exponentialHeightFog.w;
+ 		}
++#		endif
++#		if defined(LS_ER_FOG)
++		// ER Volumetric Fog: blended geometry fogs at its own depth from this frame's volume (main view)
++		if (inWorld && !inReflection && LsERFog::Active())
++			LsERFog::VanillaEquivalent(input.WorldPosition.xyz, fogFactor, fogColor);
+ #		endif
+ 		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0) {
+ #		if defined(EXP_HEIGHT_FOG)
+diff --git a/Particle.hlsl b/Particle.hlsl
+index 405a143..4760e77 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -622,6 +622,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #	endif
+ 
+ 	psout.Color.xyz = propertyColor * baseColor.xyz;
++#	if defined(LS_ER_FOG)
++	// ER Volumetric Fog at the particle's own depth (vanilla weather particles carry no fog)
++	[branch] if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
++	{
++		const float4 erFog = LsERFog::Fog(positionWS.xyz);
++		psout.Color.xyz = psout.Color.xyz * erFog.a + erFog.rgb;
++	}
++#	endif
+ 	psout.Color.w = baseColor.w;
+ 	psout.Normal.w = baseColor.w;
+ 	psout.Normal.xyz = float3(0, 1, 0);

@@ -1,0 +1,16 @@
+diff --git a/Sky.hlsl b/Sky.hlsl
+index 3411036..191a426 100644
+--- a/Sky.hlsl
++++ b/Sky.hlsl
+@@ -92,7 +92,10 @@ float GetSunGlareVisibility()
+ 			float2 sampleUV = sunUV + FlareOcclusion::GetSampleOffset(i);
+ 			float sampleDepth = SharedData::GetDepth(sampleUV);
+ #		ifdef REVERSE_Z
+-			bool isSky = FrameBuffer::IsReverseProjection() ? sampleDepth <= 0.0 : sampleDepth >= 1.0;
++			// LiteShaders: REVERSE_Z is compiled only while the depth targets are reversed, so sky is always depth 0.
++			// Testing the bound projection (IsReverseProjection) flipped between frames as the engine alternates
++			// cameras: glare on / off every frame (user video 11-24-23, sun behind the character).
++			bool isSky = sampleDepth <= 0.0;
+ #		else
+ 			bool isSky = sampleDepth >= 1.0;
+ #		endif

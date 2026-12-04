@@ -1,0 +1,77 @@
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index c104f0b..66c9cb7 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -56,6 +56,10 @@ struct VS_OUTPUT
+ 	float3 ClumpNormal: POSITION5;
+ #	else
+ 	float DirLightAngle: TEXCOORD1;
++#		if defined(LS_ER_GRASS_LIGHT)
++	// LiteShaders ER grass lighting: height above the instance root (world units, before wind)
++	float LsBladeHeight: TEXCOORD11;
++#		endif
+ #		ifndef GRASS_OPTIMIZATIONS
+ 	// Preserve the engine's WorldView transform for standard-path geometric normals.
+ 	float3 ViewSpacePosition: TEXCOORD3;
+@@ -250,6 +254,9 @@ VS_OUTPUT VanillaVertex(VS_INPUT input)
+ #		else
+ 	float3 instanceNormal = float3(input.InstanceData2.z, input.InstanceData3.zw);
+ 	vsout.DirLightAngle = saturate(dot(DirLightDirection.xyz, instanceNormal));
++#			if defined(LS_ER_GRASS_LIGHT)
++	vsout.LsBladeHeight = msPosition.z - input.InstanceData1.z;  // wind and gusts displace only XY
++#			endif
+ #			ifndef GRASS_OPTIMIZATIONS
+ 	vsout.ViewSpacePosition = mul(WorldView, msPosition).xyz;
+ #			endif
+@@ -334,6 +341,9 @@ VS_OUTPUT main(VS_INPUT input, uint instanceID : SV_InstanceID)
+ #			ifndef GRASS_LIGHTING
+ 	float3 instanceNormal = float3(input.InstanceData2.z, input.InstanceData3.zw);
+ 	vsout.DirLightAngle = saturate(dot(DirLightDirection.xyz, instanceNormal));
++#				if defined(LS_ER_GRASS_LIGHT)
++	vsout.LsBladeHeight = msPosition.z - (input.InstanceData1.z + origin.z);
++#				endif
+ #			endif
+ 	vsout.WorldPosition = eyeRel;
+ 	vsout.PreviousWorldPosition = previousMsPosition.xyz - FrameBuffer::CameraPreviousPosAdjust.xyz;
+@@ -467,6 +477,10 @@ cbuffer AlphaTestRefCB : register(b11)
+ #		include "LiteShaders/ERAO/ERAOApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_GRASS_LIGHT)  // b13 GrassLight / GrassLight2
++#		include "LiteShaders/LiteParams.hlsli"
++#	endif
++
+ #	if defined(EXP_HEIGHT_FOG)
+ #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
+ #	endif
+@@ -1421,7 +1435,15 @@ PS_OUTPUT main(PS_INPUT input)
+ 	dirDetailedShadow *= lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);
+ #			endif
+ 
++#			if defined(LS_ER_GRASS_LIGHT)
++	// ER grass: the terrain-normal N.L scaled down (blades are not the ground) plus sun light transmitted through
++	// the blades toward a viewer looking into the sun, stronger toward the tips
++	const float erGrassRise = smoothstep(0.0, max(LiteParams::GrassLight.y, 1.0), input.LsBladeHeight);
++	const float erGrassBack = pow(saturate(dot(normalize(input.WorldPosition.xyz), DirLightDirection.xyz)), max(LiteParams::GrassLight2.y, 1.0));
++	float3 diffuseColor = dirLightColor * dirDetailedShadow * (input.DirLightAngle * LiteParams::GrassLight.w + erGrassBack * LiteParams::GrassLight2.x * erGrassRise);
++#			else
+ 	float3 diffuseColor = dirLightColor * dirDetailedShadow * input.DirLightAngle;
++#			endif
+ 
+ #			if defined(LIGHT_LIMIT_FIX)
+ 	uint clusterIndex = 0;
+@@ -1511,6 +1533,14 @@ PS_OUTPUT main(PS_INPUT input)
+ 
+ 	float3 albedo = baseColor.xyz * vertexColor;
+ 
++#			if defined(LS_ER_GRASS_LIGHT)
++	// ER grass occlusion: blades shade each other toward the root, and the mesh's baked vertex occlusion (divided
++	// out of vertexColor above) comes back; applies to sun, point lights and ambient alike
++	const float erGrassOcclusion = lerp(LiteParams::GrassLight.x, 1.0, erGrassRise) * lerp(1.0, vertexAO, LiteParams::GrassLight.z);
++	diffuseColor = ColorManagement::SceneColor::ScaleByLinear(diffuseColor, erGrassOcclusion);
++	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, erGrassOcclusion);
++#			endif
++
+ 	diffuseColor += directionalAmbientColor;
+ 
+ 	diffuseColor *= albedo;

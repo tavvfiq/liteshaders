@@ -1,0 +1,49 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 4561f79..3cda5b1 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3970,7 +3970,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ 
+ 	psout.MotionVectors.zw = float2(0.0, psout.Diffuse.w);
++#		if !defined(DYNAMIC_CUBEMAPS)
++	// LiteShaders: no Dynamic Cubemaps composite reads Reflectance, so the forward path's ambient specular
++	// (indirectLobeWeights.specular * ambientIrradiance, !DEFERRED branch above) goes out with the specular lobe
++	psout.Specular = float4(specularColor + indirectLobeWeights.specular * ambientIrradiance, psout.Diffuse.w);
++#		else
+ 	psout.Specular = float4(specularColor, psout.Diffuse.w);
++#		endif
+ 	psout.Albedo = float4(outputAlbedo, psout.Diffuse.w);
+ 
+ #		if defined(WETNESS_EFFECTS)
+@@ -4020,7 +4026,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	// Stored as 1 - vertexAO so the cleared default (0) means no occlusion
+ 	// for pixels that do not write to this RT (sky, water, grass, effects).
+-	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, psout.Diffuse.w);
++	// LiteShaders: .y = the vanilla SSR mask the forward path writes to the normal target's w (MASKS2 is R16G16 there);
++	// the composite copies it back, so vanilla SSR and ER Reflections keep their mask (src/Deferred.cpp)
++	psout.Masks2 = float4(1.0 - vertexAO, SSRParams.w * smoothstep(SSRParams.x - 1e-5, SSRParams.y, normal.w), 0, psout.Diffuse.w);
+ 
+ 	// Additive layers (e.g. weapon blood sheen) only add light, so keep the normals and glossiness beneath them
+ 	const bool additiveLighting = Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting;
+diff --git a/DeferredCompositeCS.hlsl b/DeferredCompositeCS.hlsl
+index 81ed56d..081354e 100644
+--- a/DeferredCompositeCS.hlsl
++++ b/DeferredCompositeCS.hlsl
+@@ -12,7 +12,7 @@ Texture2D<float3> SpecularTexture : register(t0);
+ Texture2D<unorm float3> AlbedoTexture : register(t1);
+ Texture2D<unorm float3> NormalRoughnessTexture : register(t2);
+ Texture2D<float3> MasksTexture : register(t3);
+-Texture2D<unorm float> Masks2Texture : register(t14);
++Texture2D<unorm float2> Masks2Texture : register(t14);  // LiteShaders: .y = vanilla SSR mask (MASKS2 R16G16, src/Deferred.cpp)
+ 
+ RWTexture2D<float4> MainRW : register(u0);
+ RWTexture2D<float4> NormalTAAMaskSpecularMaskRW : register(u1);
+@@ -469,5 +469,5 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ #endif
+ 
+ 	MainRW[dispatchID.xy] = float4(PreExposure::Encode(color), 1.0);
+-	NormalTAAMaskSpecularMaskRW[dispatchID.xy] = float4(GBuffer::EncodeNormalVanilla(normalVS), 0.0, 0.0);
++	NormalTAAMaskSpecularMaskRW[dispatchID.xy] = float4(GBuffer::EncodeNormalVanilla(normalVS), 0.0, Masks2Texture[dispatchID.xy].y);  // LiteShaders: SSR mask back
+ }

@@ -1,0 +1,26 @@
+{
+  "_comment": "LiteShaders ER local fog volumes. Every *.json in this folder is read (re-read once a second while the LiteShaders menu is open). Only 'volumes' is used; this file places nothing. Copy an entry from '_examples' into 'volumes' to try it. Units: Skyrim units (about 70 per metre). density uses the ER Volumetric Fog slider unit (global fog is about 2). colour is sRGB 0-1. Location filter: 'worldspace' EditorID, or 'cell' EditorID, or 'cellFormID' + 'plugin'; none = everywhere. Needs ER Volumetric Fog running.",
+  "volumes": [],
+  "_examples": [
+    {
+      "worldspace": "<worldspace EditorID here>",
+      "shape": "sphere",
+      "center": [ 0.0, 0.0, 0.0 ],
+      "radius": 1500.0,
+      "density": 25.0,
+      "color": [ 0.9, 0.95, 1.0 ],
+      "edgeFalloff": 0.4,
+      "heightFalloff": 0.0005
+    },
+    {
+      "cell": "<cell EditorID here>",
+      "shape": "box",
+      "center": [ 0.0, 0.0, 64.0 ],
+      "extents": [ 600.0, 400.0, 120.0 ],
+      "rotationZ": 30.0,
+      "density": 15.0,
+      "color": [ 1.0, 0.9, 0.8 ],
+      "edgeFalloff": 0.3
+    }
+  ]
+}

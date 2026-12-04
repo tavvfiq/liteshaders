@@ -1,0 +1,64 @@
+diff --git a/Effect.hlsl b/Effect.hlsl
+index 1c2c5d6..d24bb69 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -467,6 +467,10 @@ cbuffer PerGeometry : register(b2)
+ #		include "LightLimitFix/LightLimitFix.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++#		include "LiteShaders/ERLightRig.hlsli"
++#	endif
++
+ #	define LinearSampler SampBaseSampler
+ 
+ #	if defined(SKYLIGHTING)
+@@ -556,7 +560,13 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
+ 	}
+ #		endif
+ 
+-	color = dirColor + ambientColor;
++#		if defined(LS_ER_RIG)
++	// ER light rig on lit effects: key / opposite through a forward-scattering phase, sky / ground fills (menus: vanilla)
++	if (inWorld || (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
++		color = ERRig::ParticleLight(dirColor, ambientColor, viewDirection, SharedData::InInterior);
++	else
++#		endif
++		color = dirColor + ambientColor;
+ 
+ #		if defined(LIGHT_LIMIT_FIX)
+ 	if (!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld))
+diff --git a/Particle.hlsl b/Particle.hlsl
+index b8ed9a6..237462a 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -259,6 +259,10 @@ struct PS_OUTPUT
+ #		include "LightLimitFix/LightLimitFix.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_RIG)
++#		include "LiteShaders/ERLightRig.hlsli"
++#	endif
++
+ SamplerState SampSourceTexture : register(s0);
+ #	if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
+ SamplerState SampGrayscaleTexture : register(s1);
+@@ -577,8 +581,16 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
+-	propertyColor += dirLightColor;
+-	propertyColor += ambientColor;
++#	if defined(LS_ER_RIG)
++	// ER light rig on weather particles (snow, dust): key / opposite through a forward-scattering phase + fills
++	if (Permutation::ExtraShaderDescriptor & (Permutation::ExtraFlags::InWorld | Permutation::ExtraFlags::InReflection))
++		propertyColor += ERRig::ParticleLight(dirLightColor, ambientColor, normalize(positionWS.xyz), SharedData::InInterior);
++	else
++#	endif
++	{
++		propertyColor += dirLightColor;
++		propertyColor += ambientColor;
++	}
+ 
+ #	if defined(LIGHT_LIMIT_FIX)
+ 	uint lightOffset, lightCount;

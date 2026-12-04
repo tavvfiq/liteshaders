@@ -1,0 +1,28 @@
+diff --git a/ISApplyVolumetricLighting.hlsl b/ISApplyVolumetricLighting.hlsl
+index cff56f7..91b9c92 100644
+--- a/ISApplyVolumetricLighting.hlsl
++++ b/ISApplyVolumetricLighting.hlsl
+@@ -41,7 +41,22 @@ PS_OUTPUT main(PS_INPUT input)
+ 	float depth = FrameBuffer::ToStandardDepth(DepthTex.Sample(DepthSampler, screenPosition).x);
+ 
+ 	float repartition = clamp(RepartitionTex.SampleLevel(RepartitionSampler, depth, 0).x, 0, 0.9999);
+-	float vl = g_IntensityX_TemporalY.x * VLTex.SampleLevel(VLSampler, float3(input.TexCoord, repartition), 0).x;
++	// LiteShaders: the VL volume is coarse and each cell is lit or shadowed outright; the game relies on TAA (Bottled on
++	// DLSS) to hide the cell edges, without it they show as hard squares in shafts (user video 14-43-24, vanilla too).
++	// 8 trilinear taps on a rotated 1-cell disc + half-slice offsets = a soft tent across ~3 cells.
++	float3 vlDims;
++	VLTex.GetDimensions(vlDims.x, vlDims.y, vlDims.z);
++	const float3 vlTexel = 1.0 / max(vlDims, 1.0);
++	static const float2 kDisc[8] = { float2(0.92, 0.38), float2(-0.38, 0.92), float2(-0.92, -0.38), float2(0.38, -0.92),
++		float2(0.38, 0.92), float2(-0.92, 0.38), float2(-0.38, -0.92), float2(0.92, -0.38) };
++	float vlSum = 0.0;
++	[unroll] for (int k = 0; k < 8; ++k)
++	{
++		const float r = (k < 4) ? 0.6 : 1.2;
++		const float3 offset = float3(kDisc[k] * r * vlTexel.xy, ((k & 1) ? 0.5 : -0.5) * vlTexel.z);
++		vlSum += VLTex.SampleLevel(VLSampler, float3(input.TexCoord, repartition) + offset, 0).x;
++	}
++	float vl = g_IntensityX_TemporalY.x * (vlSum * 0.125);
+ 
+ 	const bool dither = !SharedData::enbSettings.Enable || !SharedData::enbSettings.GameVolumetricRaysDisableDithering;
+ 	float noiseGrad = 0.0;

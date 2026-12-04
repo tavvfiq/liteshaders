@@ -1,0 +1,84 @@
+diff --git a/Common/PBR.hlsli b/Common/PBR.hlsli
+index b062197..7270669 100644
+--- a/Common/PBR.hlsli
++++ b/Common/PBR.hlsli
+@@ -8,6 +8,9 @@
+ #include "Common/PBRMath.hlsli"
+ #include "Common/Shading.hlsli"
+ #include "Common/SharedData.hlsli"
++#if defined(LS_ER_THIN_GLINT) && defined(LIGHTING)
++#	include "LiteShaders/LiteParams.hlsli"  // ER transmission strength / power for thin surfaces (Lighting PS only)
++#endif
+ 
+ namespace PBR
+ {
+@@ -16,13 +19,22 @@ namespace PBR
+ 		float logDensity, float microfacetRoughness, float densityRandomization, Glints::GlintCachedVars glintCache,
+ 		out float3 F)
+ 	{
++#	if defined(LS_ER_THIN_GLINT)
++		// LiteShaders ER BRDF: the glint's base lobe is widened by the light's size and uses Hammon visibility like every
++		// other lobe (ER has no glints; the authored glint NDF itself is kept)
++		roughness = ERBRDF::WidenRoughness(roughness);
++#	endif
+ 		float D = BRDF::D_GGX(roughness, NdotH);
+ 		[branch] if (logDensity > 1.1)
+ 		{
+ 			float D_max = BRDF::D_GGX(roughness, 1);
+ 			D = Glints::SampleGlints2023NDF(noise, logDensity, microfacetRoughness, densityRandomization, glintCache, glintH, D, D_max).x;
+ 		}
++#	if defined(LS_ER_THIN_GLINT)
++		float G = ERBRDF::Vis_Hammon(roughness, NdotV, NdotL);
++#	else
+ 		float G = BRDF::Vis_SmithJoint(roughness, NdotV, NdotL);
++#	endif
+ 		F = BRDF::F_Schlick(F0, VdotH);
+ 
+ 		return D * G * F;
+@@ -202,24 +214,44 @@ namespace PBR
+ 		GetThinSurfaceDirectScattering(surface.reflectionAlbedo, surface.frontTransmissionAlbedo, surface.backTransmissionAlbedo, shineThroughAlbedo,
+ 			material.Thickness, irradiance, NdotL, wrap, context.detailedShadow, float2(context.softShadow, context.softShadow * context.backTransmissionVisibility),
+ 			lightingOutput.diffuse, lightingOutput.transmission);
++#	if defined(LS_ER_THIN_GLINT) && defined(LIGHTING)
++		// LiteShaders ER BRDF: ER adds a view-dependent lobe to light passing through a thin, scattering surface
++		// (strongest looking into the light), as the rig does for its opposite light; strength / power are the rig's
++		// transmission settings, wrap its foliage / cloth wrap
++		{
++			const float erWrap = IsFoliageMaterial(PBRFlags) ? LiteParams::RigWrap.z : LiteParams::RigWrap.y;
++			const float3 erSheet = saturate(shineThroughAlbedo * (1.0f - saturate(material.Thickness)) + surface.backTransmissionAlbedo);
++			lightingOutput.transmission += erSheet * irradiance *
++			                               (ERBRDF::Transmission(L, V, NdotV, erWrap, max(LiteParams::RigMisc.w, 1.0)) * LiteParams::RigWrap.w * context.softShadow * context.backTransmissionVisibility);
++		}
++#	endif
+ 
+ 		[branch] if (doSpecular)
+ 		{
+ 			float3 H = context.halfVector;
+ 			float NdotH = saturate(dot(specularNormal, H));
+ 			float VdotH = saturate(dot(V, H));
+-			float D = BRDF::D_GGX(material.Roughness, NdotH);
++#	if defined(LS_ER_THIN_GLINT)
++			const float specRoughness = ERBRDF::WidenRoughness(material.Roughness);  // LiteShaders ER BRDF (light size)
++#	else
++			const float specRoughness = material.Roughness;
++#	endif
++			float D = BRDF::D_GGX(specRoughness, NdotH);
+ 
+ #	if defined(GLINT)
+ 			[branch] if (material.GlintLogMicrofacetDensity > 1.1f)
+ 			{
+-				float Dmax = BRDF::D_GGX(material.Roughness, 1.0f);
++				float Dmax = BRDF::D_GGX(specRoughness, 1.0f);
+ 				D = Glints::SampleGlints2023NDF(material.Noise, material.GlintLogMicrofacetDensity, material.GlintMicrofacetRoughness,
+ 					material.GlintDensityRandomization, material.GlintCache, glintH, D, Dmax)
+ 				        .x;
+ 			}
+ #	endif
++#	if defined(LS_ER_THIN_GLINT)
++			float visibility = ERBRDF::Vis_Hammon(specRoughness, NdotV, max(specularNdotL, EPSILON_DOT_CLAMP));
++#	else
+ 			float visibility = BRDF::Vis_SmithJoint(material.Roughness, NdotV, max(specularNdotL, EPSILON_DOT_CLAMP));
++#	endif
+ 			float3 F = BRDF::F_Schlick(material.F0, VdotH);
+ 			float3 detailedLightColor = context.lightColor * context.detailedShadow;
+ 			lightingOutput.specular = saturate(material.ThinSurfaceSpecularWeight) * D * visibility * F * detailedLightColor * specularNdotL * material.Fuzz.specularThroughput;

@@ -1,0 +1,41 @@
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 66c9cb7..46563f2 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -671,9 +671,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	float dirSoftShadow = dirDetailedShadow;
+ 	float skylightingShadowVisibility = 1.0;
+ #				if defined(SKYLIGHTING)
++#					if defined(SKYLIGHTING_SHADOW_VIS)
+ 	sh2 skylightingSH = Skylighting::Sample(input.WorldPosition.xyz, normal, skylightingShadowVisibility);
+ 	if (!SharedData::InInterior)
+ 		dirSoftShadow = skylightingShadowVisibility;
++#					else
++	sh2 skylightingSH = Skylighting::Sample(input.WorldPosition.xyz, normal);  // LiteShaders: no shadow-cascade visibility
++#					endif
+ #				endif
+ 
+ #				if defined(WETNESS_EFFECTS)
+@@ -830,7 +834,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	[branch] if (any(indirectLobes.backTransmission > 0.0f))
+ 	{
+ 		float unusedShadowVisibility;
+-		backSkylightingSH = Skylighting::Sample(input.WorldPosition.xyz, -normal, unusedShadowVisibility, false);
++		backSkylightingSH = Skylighting::Sample(input.WorldPosition.xyz, -normal
++#					if defined(SKYLIGHTING_SHADOW_VIS)
++			,
++			unusedShadowVisibility, false
++#					endif
++		);
+ 	}
+ #				endif
+ 
+@@ -871,6 +880,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	totalLighting.specular *= Color::PBRLightingScale;
+ 
+ 	float3 outputColor = FogNearColor.w * directColor;
++	// LiteShaders (forward): no deferred composite adds the Specular target, so the direct specular goes into Diffuse
++	outputColor += FogNearColor.w * (totalLighting.specular + wetnessDirectSpecularColor * Color::PBRLightingScale);
+ #				if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+ 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
+ 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {

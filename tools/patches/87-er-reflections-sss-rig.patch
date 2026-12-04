@@ -1,0 +1,58 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 7ca0e0e..ce8d337 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -3602,11 +3602,19 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		rigSurface.F0 = (PBRFlags & PBR::Flags::HairMarschner) != 0 ? 0.0.xxx : material.F0;
+ 		rigSurface.roughness = material.Roughness;
+ 		rigSurface.wrap = (PBRFlags & PBR::Flags::Subsurface) != 0 ? LiteParams::RigWrap.x : ((PBRFlags & PBR::Flags::Fuzz) != 0 ? LiteParams::RigWrap.y : (isFoliage ? LiteParams::RigWrap.z : 0.0));
++#			if defined(SSS) && defined(DEFERRED)
++		// LiteShaders: deferred Subsurface Scattering diffuses these pixels itself (MASKS.y = 3 below), so the rig's wrap is
++		// off there, as patch 82 turns the ER skin band off and Bottled turns soft lighting off on SSS skin
++		if ((PBRFlags & PBR::Flags::Subsurface) != 0 && !isFoliage && !isThinSurface)
++			rigSurface.wrap = 0.0;
++#			endif
+ 		rigSurface.ao = material.AO;
+ #		else
+ 		rigSurface.F0 = HasSpecular() ? LiteParams::Spec.z * material.SpecularColor * material.Glossiness : 0.0.xxx;
+ 		rigSurface.roughness = ShininessToRoughness(material.Shininess);
+-#			if defined(SKIN)
++#			if defined(SKIN) && defined(SSS) && defined(DEFERRED)
++		rigSurface.wrap = 0.0;  // LiteShaders: deferred SSS diffuses skin itself (as patch 82 / Bottled HasSoftLighting)
++#			elif defined(SKIN)
+ 		rigSurface.wrap = LiteParams::RigWrap.x;
+ #			elif defined(TREE_ANIM)
+ 		rigSurface.wrap = LiteParams::RigWrap.z;
+diff --git a/DeferredCompositeCS.hlsl b/DeferredCompositeCS.hlsl
+index 6b1b033..c1e9d8d 100644
+--- a/DeferredCompositeCS.hlsl
++++ b/DeferredCompositeCS.hlsl
+@@ -134,6 +134,12 @@ void SampleLsSSGI(uint2 pixCoord, float3 normalWS, out float ao, out float3 il)
+ }
+ #endif
+ 
++#if defined(LS_ER_REFLECTIONS)
++// LiteShaders ER Reflections as the composite's traced term (src/Features/ERReflections.cpp Trace, before this pass):
++// rgb = the hit's kMAIN colour (pre-exposure encoded, scene space), a = hit availability (0 = keep the cube)
++Texture2D<float4> LsErReflectionsTexture : register(t29);
++#endif
++
+ #if defined(SSR)
+ Texture2D<float4> SsrTexture : register(t13);
+ 
+@@ -442,6 +448,15 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+ 			}
+ #	endif
+ 
++#	if defined(LS_ER_REFLECTIONS)
++			{
++				// Bottled's SSR formula above with the ER trace in place of NRD: traced radiance over the cube by availability
++				// (unbound t29 reads 0: cube unchanged)
++				float4 lsTraced = LsErReflectionsTexture[dispatchID.xy];
++				finalIrradiance = lerp(finalIrradiance, ColorManagement::SceneToLinear(PreExposure::Decode(lsTraced.rgb)), saturate(lsTraced.a));
++			}
++#	endif
++
+ #	if defined(LS_SSGI)
+ 			// Bottled specular occlusion from the SSGI AO (ssgiAo = 1 when SSGI was idle: no change)
+ 			finalIrradiance *= GetSpecularOcclusionFromAmbientOcclusion(saturate(dot(normalWS, V)), ssgiAo, roughness);

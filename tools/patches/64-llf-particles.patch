@@ -1,0 +1,28 @@
+diff --git a/Particle.hlsl b/Particle.hlsl
+index a58855c..405a143 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -511,8 +511,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		[loop] for (uint i = 0; i < lightCount; i++)
+ 		{
+ 			LightLimitFix::Light light = LightLimitFix::lights[LightLimitFix::lightList[lightOffset + i]];
+-			if (LightLimitFix::IsLightIgnored(light))
+-				continue;
++			// LiteShaders: no IsLightIgnored here. BSParticleShader draws get no per-draw StrictLightData (PS b3 is
++			// written only for Lighting / Effect / Water geometry), so b3 holds the previous draw's room and
++			// shadow-mask bits; weather particles have neither, and take every clustered light unshadowed.
+ 
+ 			float3 lightDirection;
+ 			float intensity = GetPointLightIntensity(light, posWS.xyz, lightDirection);
+@@ -610,8 +611,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		[loop] for (uint i = 0; i < lightCount; i++)
+ 		{
+ 			LightLimitFix::Light light = LightLimitFix::lights[LightLimitFix::lightList[lightOffset + i]];
+-			if (LightLimitFix::IsLightIgnored(light))
+-				continue;
++			// LiteShaders: no IsLightIgnored here. BSParticleShader draws get no per-draw StrictLightData (PS b3 is
++			// written only for Lighting / Effect / Water geometry), so b3 holds the previous draw's room and
++			// shadow-mask bits; weather particles have neither, and take every clustered light unshadowed.
+ 
+ 			float3 lightDirection;
+ 			propertyColor += light.color.xyz * GetPointLightIntensity(light, positionWS.xyz, lightDirection);

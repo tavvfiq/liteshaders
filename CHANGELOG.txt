@@ -1,0 +1,1278 @@
+LiteShaders changelog
+=====================
+
+0.27.5 (2026-12-04) - FIX: water sheet over geometry / water flipping while the camera moves; TerrainBlending startup
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.4.
+  - Runtime (0.27.4, Reverse-Z off, bridge): kMAIN before the water draws clean; after the water blend a water sheet over
+    floor + wall; kRAW_WATER (88) full of stale streaks; kWATER_1 (89) dumped as format 24 = R10G10B10A2 (2-bit alpha).
+    Bottled Deferred::SetupResources makes kWATER_1 / kWATER_2 RGBA16F: 'TAA water history buffers need RGBA16: alpha
+    stores premultiplied coverage for ISWaterBlend'. LiteShaders runs Bottled's water shaders without that replacement.
+  - Deferred::EnsureWaterTargets (Present, render thread): kWATER_1 / kWATER_2 recreated RGBA16F (engine size kept),
+    remade when kMAIN changes size or the engine recreated them.
+  - TerrainBlending (runs only with Reverse-Z off) never started: offset VS compiled without VSHADER (X3501 entrypoint
+    not found) and DepthBlend.hlsl looked up under Shaders\LiteShaders\ (ships in Shaders\TerrainBlending\). Both fixed
+    (VSHADER + SHADOWSPLITCOUNT=3; direct path, COMPUTESHADER); test-compiled with fxc.
+
+0.27.4 (2026-12-04) - Debug query: water draws report the textures their pixel shader samples
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.3.
+  - Runtime (0.27.3, user: "there is a water shader"): 4 recorded frames at a riverbank; screenshot 4 shows the shallow
+    river opaque (deep-water look, no refraction) over the bank, frames 1-3 clear. Water coverage the same in all 4
+    (stencil 0x5000 and main water 0x11E draws ~1.99M px each; LOD water 0.86-1.97M), so the opacity input flips, not
+    the geometry. TerrainBlending is not running (Running() is false under Reverse-Z).
+  - `draws` lines of Water draws list PS t0-t11: converted depth target + native / mirror (+ dirty), render target
+    index, or raw resource. Opaque vs clear frames can be compared on DepthTex (t7) and RefractionTex (t1).
+
+0.27.3 (2026-12-04) - Debug query: `screenshot xN` (N consecutive final frames)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.2 (includes its Bottled sun-shadow fixes).
+  - User: flicker in third person only. 0.27.1 capture: 20 consecutive HDR frames before the tonemap (rt main post) are
+    smooth (no frame-to-frame alternation, region level); kFRAMEBUFFER has no texture to dump. The final image after
+    the post chain needs its own consecutive capture.
+
+0.27.2 (2026-12-04) - FIX: sun-shadow flashes while turning the camera (Bottled engine fixes ported)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.1.
+  - Runtime (0.27.0, 30 consecutive frames while the user turned the camera): kSHADOW_MASK (RT 18) far-ground region
+    switches between lit and fully shadowed frame to frame (top-half mean 0.67-0.88) with straight polygon edges; the
+    final image follows. Bottled (no artifact there) ships engine fixes LiteShaders never had.
+  - NEW src/EngineFixes.cpp, 1:1 from Bottled src/EngineFixes:
+    SunShadowMaskFix: geometry entering view is built by the cull workers before the cascade cull tags its sun bits
+    and draws one frame without the sun shadow; sets the bits ahead (BSLightingShaderProperty vfunc 0x2A, chained over
+    TruePBR; sun slot mask refreshed at Present).
+    ShadowmapCascadeCullingFix: 108496 + 0x1C12 (SE 101499 + 0x1B12, 1.6 + 0x1C02): far-face corners pulled back by
+    2x fSplitOverlap (vanilla double overlap pushes the next cascade's culling planes out, shadow gaps).
+
+0.27.1 (2026-12-04) - Cascade Cadence removed (hooks out entirely)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.0.
+  - User video (0.27.0, cadence OFF, no compile running): a hazy darker band over the far ground appears / disappears
+    while the camera moves. 0.27.0 installed four sun-cascade hooks even with the feature off (per-cascade timing); the
+    return types of 107602 / 107604 were inferred, not proven, so a pass-through hook could still disturb a cascade.
+    Removed to rule them out. Same restart also changed fShadowDistance 8000 -> 5000 (user INI): second candidate.
+
+0.27.0 (2026-12-04) - Shadow Cascade Cadence (far sun cascade every Nth frame, off by default) + per-cascade timing
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.26.2. User: "lets do 1 and 2" (INI shadow tuning +
+  far-cascade cadence).
+  - Evidence (0.26.2, user's game): LiteShaders hook code 1.48 ms / frame incl. timers (6.3%); engine work inside
+    hooks 12.6 ms. Same spot: frame 21.4 ms, shadow maps 3.9 ms / 6200 draws, all sun (0 local shadow casters there;
+    LLF local shadows off = no change). `setini fShadowDistance:Display 5000` had no live effect (read at startup).
+  - NEW src/Features/CascadeCadence.cpp (docs/CASCADE_CADENCE_RESEARCH.md §0): H1 detour DirShadowLightCulling
+    108492 decides once per frame; H2 108488+0xA8 (accumulate 107602), H3 108489+0x6F (volumetric render 107604), H4
+    108489+0xC6 (main render 107604) skip the far cascade together on reuse frames and keep the one slot-counter
+    increment each call makes. Call targets verified before patching; AE only (SE twin of 107604 not established).
+    Re-render forced by age (N = 2-4), camera turn (default 2 deg), move (64 units), sun movement (~0.25 deg),
+    far split change, light change. H4 times every cascade (ms, draws, EMA) for the overlay and query `perf`.
+
+0.26.2 (2026-12-04) - Profiler: CPU cost of LiteShaders' own per-draw / per-object hook code (query `prof`)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.26.1. User: "OK" (measure our hook overhead).
+  - 0.26.1 stage profile (user's game, moving): update + pre-cull 4.0-7.8 ms, shadow lights + cull 1.6-4.4, shadow
+    maps 2.3-6.7 (3300-5800 draws), depth prepass 2.4-3.6 (1900-2700), world pass 6.5-9.8 (3500-3900), post 1.1,
+    present wait 0.2: fully CPU-bound.
+  - NEW src/Profiler.h: stack of exclusive rdtsc scopes, render thread only, idle cost one bool test. Timed: Hooks.cpp
+    BeginTechnique / Set VS-PS / SetDirtyStates (ReverseZ split out), LLF SetupGeometry + strict lights, LinearLighting
+    SetupGeometry, TruePBR SetupGeometry + GetRenderPasses, TerrainBlending pass; engine calls inside them are
+    excluded (own 'engine' row). Query `prof [frames]` reports ms / frame, calls, us / call per category.
+
+0.26.1 (2026-12-04) - Instancing removed; perf overlay splits the pre-world main-thread time into engine stages
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.26.0. User: "remove it and profile the shadow pass".
+  - 0.26.0 result (user's game): image unchanged in a static A/B, 1571 draws saved, but no frame-time gain (21.13 ms
+    off vs 22.10 ms on, noise level); in motion, rocks flashed white (user video): the instanced depth prepass did not
+    match the colour pass EQUAL test bit for bit. Removed: src/Features/Instancing.*, Utility.hlsl INSTANCED (file is
+    byte-identical to Bottled again), tools/patches/93, Utility descriptor bit 31, the Hooks accessors it used.
+    InstancingProbe (query `instancing`) stays as a debug tool.
+  - Perf overlay: 'Before world pass' split by new marks: AccumulateShadowLights (LLF detour), RenderShadowMaps and
+    RenderDepth (outermost call-site thunks, 35560 / 36559 + 0x2EC/0x2EC/0x30A and 0x395/0x395/0x3B3, skyrim_re
+    RENDER_RE.md 8.1). Rows: update + pre-cull, shadow lights + cull, shadow maps, shadow maps -> depth, depth prepass,
+    masks / precip / z-out, then the existing world / post / present rows. Query `perf` prints them.
+
+0.26.0 (2026-12-04) - Instancing milestone 1: depth prepass + shadow maps (off by default)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.25.2. User: "lets do that" (milestone 1 as proposed).
+  - Gate (0.25.2 probe, forest exterior): realistic per-list savings depth 1762 / 2640 (67%), shadow 1947 / 2792 (70%).
+  - NEW src/Features/Instancing.cpp (design: docs/INSTANCING_RESEARCH.md §0):
+    Hook A, outermost on BSBatchRenderer -> RenderPassImmediately (100852 / 107642 + 0x29E / 0x28F): per engine pass list,
+    eligible Utility depth / shadow passes grouped by mesh + material + alpha property + property alpha + LOD mode +
+    accumulation hint; the group leader draws with the group armed, members skip (or draw normally if the leader was
+    not instanced). Hook B on the kTriShape draw (107637 + 0x19D -> DrawTriShape 77263, call target verified): replica
+    of 77263 (shadow-state vertex desc / topology, engine SetDirtyStates, IA buffers) with DrawIndexedInstanced and an
+    INSTANCED replica VS; per-instance World from the engine's own builder (106462), transposed as SetupGeometry uploads.
+    Excluded in step 1: TREE_ANIM (per-instance TreeParams), skinned, non-kTriShape, AdditionalAlphaMask / PB, LOD
+    landscape, decals, shadow masks, opaque effect, landscape. AE 1.7.99+ only. Perf overlay + menu: groups, instances,
+    draws saved, fallbacks.
+  - Utility.hlsl (tools/patches/93-instancing-utility-vs.patch): INSTANCED variant reads World / TreeParams from VS t96
+    (StructuredBuffer<float4>, 4 per instance); SV_InstanceID in VS_INPUT (input layout unchanged). ShaderDefines:
+    Utility descriptor bit 31 = INSTANCED (LiteShaders-only).
+
+0.25.2 (2026-12-04) - Instancing probe: realistic per-list savings
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.25.1.
+  - docs/INSTANCING_RESEARCH.md (research agent, cited against skyrim_re / Bottled / CommonLib): passes merge only
+    inside one engine pass list (walked via passGroupNext by 100852 / 107642), so 0.25.0's frame-wide 88% is an upper
+    bound; Utility techniques arrive as 0x2B + flags.
+  - Probe now counts savings per engine list (new list where the previous pass's passGroupNext is not this pass), key
+    adds alpha property / LOD mode / accumulation hint, phases = depth prepass / shadow maps (technique - 0x2B bits) /
+    colour. Frame-wide upper bound still printed.
+
+0.25.1 (2026-12-04) - Reverse-Z: 0.23.x first-person workarounds removed
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.25.0.
+  - The hands' prepass failed on a stale pixel shader (fixed 0.24.7), not on Reverse-Z depth. Removed: the first-person
+    colour-pass override (EQUAL -> GREATER_EQUAL + write), the prepass drop (NEVER), and the debug switches
+    DropFirstPersonPrepass / RebindFirstPersonPrepass / PrepassDepthFunc + menu checkbox. First person now runs exactly
+    as Bottled (no special case). Kept: the shader-side first-person gating of ER fog / forward SSS / ER AO (0.23.4-0.23.5).
+
+0.25.0 (2026-12-04) - Instancing Step 0: batchable-pass probe (debug query)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.9 (hands + local-shadow flicker user-confirmed).
+  User: "lets work on the instancing" (Claude Doc 'Bottled Shaders Lite: Instancing, VRS and Multithreaded Recording').
+  - NEW src/InstancingProbe.cpp: pass-through thunk on BSBatchRenderer -> RenderPassImmediately (RelocationID 100852 /
+    107642 + 0x29E / 0x28F, the site TerrainBlending wraps; installed after the feature hooks so each pass counts once).
+    Query `instancing [frames]`: per phase (kMAIN / shadow maps / other) passes, skinned, unique meshes, draws an
+    instanced draw would save (same TriShape + material + technique + depth target / slice + RT0), how many of those are
+    already adjacent, and mesh-only grouping; top 15 groups by name. No rendering change.
+  - Also in this release: the 0.24.9 local-shadow copy fix (user-confirmed).
+
+0.24.9 (2026-12-04) - FIX: LLF local shadow cache never filled (local-shadow flicker)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.8.
+  - Root cause (0.24.8 llf log, 120 frames, user's game): 4 shadow casters tracked, 0 ever rendered into the cache, all
+    rejected (streak 4), shown unshadowed; whenever a reject window ran out the engine shadowed the light for exactly
+    one frame (frames 2654 / 2682: masked 1-2, next frame 0) = the flicker. The 'Local shadow slice mapping' line never
+    logged: at the old copy point (first opaque batch) no light passed the rendered / render-info checks.
+  - Copy moved to Bottled's point: Main::Render -> RenderShadowMaps call-site hook (RelocationID 35560 / 36559 +
+    0x2EC / 0x2EC / 0x30A, B src/Deferred.h:209, Deferred.cpp:878-884), E8-verified; eye from the PerFrame snapshot
+    (B frameBufferCached). Falls back to the old point if the call site does not verify.
+  - llf log adds the copy's skip counters (active / not rendered / no caster / no render info / not kSHADOWMAPS).
+
+0.24.8 (2026-12-04) - Debug query: per-frame LLF log, consecutive-frame captures (local shadow flicker)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.7 (hands fix user-confirmed).
+  - User: local shadows still flicker on 0.24.7. Static-camera capture series at ~0.5 s spacing (local shadows on /
+    off / on) did not catch it, so it is shorter than the query poll interval.
+  - "llf [frames]": every frame, the LLF light-list counts (perf overlay numbers) and every recently seen local shadow
+    caster (slice, frames since rendered / ready / on screen, slot denied, rejected, fade).
+  - rt / depth captures take "xN": N consecutive frames of the same point.
+
+0.24.7 (2026-12-04) - FIX: depth-only techniques kept the previous draw's pixel shader (first-person hands)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.6.
+  - Root cause (0.24.6 query): with the hands prepass forced to depth ALWAYS, still 0 samples pass, so the pixel
+    shader discards. Bound PS at the hands prepass = the alpha-test foliage depth PS (04002083) of the 3 draws before
+    it, not the 00002000 replica every other depth draw uses (514 draws). BeginTechnique_SetPixelShader only bound a
+    PS when the engine passed one and skipped the replica fetch for skipPixel; Bottled binds the replica whenever the
+    cache has it (Hooks.cpp BSShader__BeginTechnique_SetPixelShader). Now the same. 81 shadow-map draws on another
+    leftover PS that passed 0 samples go through the same path (possible local-shadow flicker cause, unverified).
+  - The hands prepass writes depth again, so the colour pass EQUAL test and the sun shadow mask both have the hands
+    (see-through forearms / world shadows printed on them). ReverseZ DropFirstPersonPrepass now defaults off.
+  - Not a Reverse-Z problem: the earlier first-person depth workarounds (0.23.x) were treating this symptom.
+
+0.24.6 (2026-12-04) - Debug query: prepass depth-func override, bound shader pointers
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.5.
+  - 0.24.5 evidence: GPU-bound state at the hands prepass is right (kMAIN DSV, writable, GREATER_EQUAL + write, viewport
+    [0.9, 1], cull back, no bias, no stencil) and still 0 samples pass; rebinding at the draw changes nothing;
+    TerrainBlending off changes nothing. Utility.hlsl and Common includes are byte-identical to Bottled.
+  - ReverseZ PrepassDepthFunc (debug, 0 = off; query `set ReverseZ PrepassDepthFunc 8` = ALWAYS): forces the kept
+    prepass's depth compare, so a kMAIN dump shows where and at what depth it really writes.
+  - "draws" GPU-bound line adds the bound VS / PS objects.
+
+0.24.5 (2026-12-04) - Debug query: GPU-bound depth / viewport / raster state; prepass rebind test switch
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.4.
+  - 0.24.4 GPU stats (hands on screen): hands prepass draw 1 rasterizes fully (2788 of 2788 primitives through the
+    clipper, 340k pixel-shader runs) but 0 samples pass depth; skin draw 3 (same mesh, override state) passes all 282k;
+    the 11 overlays (flipped LESS_EQUAL, no override) pass too. Bound b12 on the GPU = same matrix for both passes.
+    Utility RENDER_DEPTH PS has no discard path, so the depth test against the GPU-bound state rejects every fragment.
+  - "draws" lines add the state the GPU really has (original getters; the hooked getters answer with the requested
+    state): DSV target / read-only, depth enable / write / func / stencil, viewport range and size, cull / clip /
+    scissor / depth bias.
+  - ReverseZ RebindFirstPersonPrepass (debug, default off, query `set ReverseZ RebindFirstPersonPrepass true`): with the
+    prepass kept, binds the mirrored viewport and flipped depth state again right at its draw.
+
+0.24.4 (2026-12-04) - Debug query: per-draw GPU statistics and the PerFrame buffer the GPU sees
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.3.
+  - Correction (0.24.3 query): earlier "prepass writes zero pixels" dumps were partly taken with the hands out of view
+    (idle animation). Re-measured with the hands on screen (screenshot + rt main diff): the skin draws write 185k-269k
+    px at depth 0.914-0.923 (mirrored [0.9, 1] range, correct); the prepass still writes 0 px to kMAIN; HiZ off: same.
+  - "draws": each recorded draw gets a pipeline-statistics + occlusion query (IA / VS / clipper in-out / PS / samples
+    that passed depth), printed at the end of the frame, and a GPU-side copy of the bound VS b12 (viewProj, posAdjust)
+    instead of the last upload. Shows where the prepass triangles die (clip / cull vs depth test).
+
+0.24.3 (2026-12-04) - Debug query: draws show VS PerFrame, camera matrix, stencil, raster state
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.2.
+  - Query evidence (0.24.2, DropFirstPersonPrepass false): the first-person prepass draws (Utility, kMAIN, GREATER_EQUAL
+    + write) change zero depth pixels; the colour pass therefore never had a prepass to match (0.23.1 invisible arms) and
+    the shadow mask never has hands (see-through look). HiZ off: no change. Next: why the prepass rasterizes nothing.
+
+0.24.2 (2026-12-04) - Reverse-Z: first-person prepass drop is a setting (DropFirstPersonPrepass, default on)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.1.
+  - Query-channel evidence (0.24.1, user's game): the see-through hands come from the solid skin draws (blend off),
+    not the blended layers; the sun shadow mask (kSHADOW_MASK, 18) has no hands since 0.23.5 drops their depth
+    prepass, so world shadows (lantern, skeleton, foliage) print on the forearms. Fix needs the prepass back, aligned.
+  - ReverseZ setting DropFirstPersonPrepass (menu checkbox, query `set ReverseZ DropFirstPersonPrepass false`): lets the
+    prepass run again to measure its outline against the colour pass in game.
+
+0.24.1 (2026-12-04) - Debug query: blend state, render targets, dumps between draws
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.24.0 (query channel confirmed working in game).
+  - "draws" lines add the bound render targets (engine index) and RT0 blend state.
+  - Capture point drawN: dump just before draw N of a "draws" recording (bisects which draw changes a target).
+  - Evidence that prompted it (0.24.0 query): first-person hands are already see-through in kMAIN right after
+    RenderFirstPersonView; target 7 depth of the hands is clean (0.23.5 prepass drop works). 15 first-person draws:
+    2 skin draws (EQUAL -> override, depth write), 11 more (PS 05104607, LESS_EQUAL, no write).
+
+0.24.0 (2026-12-04) - Live debug query channel (debug log on)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.5 (same render code). User: "make a debug mode where
+  you can query the data all you want while i opening the game" (instead of probe builds).
+  - NEW src/DebugQuery.cpp: while the debug log is on, <SKSE log dir>/LiteShaders_query.txt is polled every 10 frames
+    on the render thread; each line runs as a command, answers append to LiteShaders_query_out.txt, the query file is
+    deleted. Commands: help, features, get <Id>, toggle <Id> on|off (shader rebuild when defines change, as the menu),
+    set <Id> <key> <json>, draws [fp|all] [max] (next full frame: shader ids + Reverse-Z depth state per draw),
+    rt <name|index> [fp|post|present], depth <index> [point], screenshot. Dumps: LiteShaders_dumps/*.dds.
+  - Capture points: "fp" after RenderFirstPersonView, "post" at the HDR tonemap call, "present" before Present.
+  - ReverseZ::DrawState (depth target, flip, viewport, requested / bound depth state, first-person override).
+  - tools/dds_view.py: dumps -> PNG + per-channel min / max / mean.
+
+0.23.5 (2026-12-04) - FIX first person under Reverse-Z: prepass dropped, hands depth-test themselves; no world
+  screen-space data on the hands
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.4. User: hands still fade, fern shapes printed on the
+  forearm, broken fingers; Bottled does not do it; Cinemacam FOV change made no difference.
+  - Replaces 0.23.2-0.23.3's depth tolerance. Under Reverse-Z the first-person depth prepass (kMAIN, viewport range
+    [0, < 1], outside RenderFirstPersonView) is dropped (depth test NEVER), and the colour draws inside
+    RenderFirstPersonView that asked EQUAL test GREATER_EQUAL and write depth themselves (target 7). Removes the lime
+    shell (prepass hands blocking the world), the holes and the shards (fingers sort by their own depth).
+  - Lighting.hlsl (patch 92): ER AO / contact shadows and the forward screen-space shadows skip first person
+    (FrameParams.y 0); their textures hold the world behind the hands (the fern print). Bottled has neither term.
+  - Probe logging (0.23.1) removed.
+  - Known cost: the hands are no longer in kMAIN depth, so post passes reading it (light shafts, TAA dilation) see the
+    world behind them.
+
+0.23.4 (2026-12-04) - FIX first-person hands see-through (~90% opaque) under ER Volumetric Fog
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.3 (grass fixed: user-confirmed).
+  User: hands "not fully visible, like opacity ~0.9"; toggling ER TAA changes nothing.
+  - Cause: forward geometry drawn after the ER Volumetric Fog composite fogs itself in the shader
+    (LsERFog::VanillaEquivalent, Lighting / Effect, gate InWorld && !InReflection). RenderFirstPersonView sets InWorld
+    (Hooks.cpp), so first-person draws looked up the world froxel volume with first-person-space positions: fogged as if
+    they stood elsewhere in the dense forest fog. Log: ER Volumetric Fog running, ER Atmosphere standing down.
+  - Fix: gate also on FrameParams.y (0 in the first-person pass, as Deferred Lights already uses). First person keeps
+    the vanilla fog it always had. tools/patches/91-er-fog-first-person.patch.
+
+0.23.3 (2026-12-04) - FIX 0.23.2 regression: grass drawn as solid cards; finger holes
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.2. User: arms show now (0.23.2 confirmed), but grass
+  shows as flat green cards and the curled fingers have holes (screenshot 2026-12-04).
+  - Cause (grass): 0.23.2 turned every flipped EQUAL test into GREATER_EQUAL. Grass's colour pass cuts its blade shape
+    out of the prepass with EQUAL (no alpha test of its own); "nearer or same" let the whole card through.
+  - Fix: the flipped state keeps EQUAL; only draws inside RenderFirstPersonView get the GREATER_EQUAL variant + nudged
+    raster, switched per draw (both restored after). World draws match bit-exactly (same reversed world camera).
+  - Fingers: tolerance 64 -> 512 ulps plus slope-scaled 1.0, clamped at 5e-5 (small, steep finger triangles).
+
+0.23.2 (2026-12-04) - FIX first-person arms invisible under Reverse-Z
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.1 (probe).
+  - Evidence (0.23.1 probe, user log 2026-12-04): first-person prepass draws (Utility, kMAIN) LESS_EQUAL -> GREATER_EQUAL;
+    first-person colour draws (Lighting, inside RenderFirstPersonView) ask EQUAL against kPOST_ZPREPASS_COPY, flip on,
+    projection reversed. ~1000+ first-person draws per second, so the arms are submitted and fail the depth test.
+  - Cause: the prepass VS projects with PerFrame CameraViewProj (Reverse-Z fixes it after upload, OnPerFrameUnmap); the
+    colour VS uses ViewProj the engine builds from the already reversed camera. Same maths, different float rounding;
+    in the float depth buffer EQUAL needs bit-identical depth (24-bit rounding hid it in vanilla).
+  - Fix (ReverseZ.cpp): an EQUAL depth test under the flip becomes GREATER_EQUAL and the draw gets a raster state with
+    DepthBias +64 (64 ulps nearer; real surface gaps on the arms are ~1e-4, thousands of ulps). Per draw, restored when
+    the test is not EQUAL. Probe kept until confirmed.
+
+0.23.1 (2026-12-04) - DIAGNOSTIC: first-person draw probe (no behaviour change)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.23.0.
+  User: "first person is invisible and the shadow is flickering"; follow-up answers: arms invisible with ER TAA OFF too,
+  weapon drawn, first-person view; shadow flicker also with ER TAA off. So neither is ER TAA (the log also shows ER TAA,
+  Deferred, Deferred Lights and ER AO Shadows toggled in game with no change).
+  - Lead: the engine draws first person into kPOST_ZPREPASS_COPY (depth target 7, converted by Reverse-Z) with the
+    viewport depth range [0, f1stPersonFarDepthRange] (Ghidra id107129), in the prepass and again in colour. Not proven.
+  - ReverseZ::ProbeDraw (Hooks.cpp SetDirtyStates): every 10 s logs the count of first-person-range draws (requested
+    viewport [0, < 1]) and of draws inside RenderFirstPersonView, plus the depth setup of 4 of them (target, flip,
+    projection / published reversal, requested + bound viewport, requested + bound depth func). Log only.
+
+0.23.0 (2026-12-03) - ER Temporal AA (off by default)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; agent in LiteShaders-wt-taa, notes in docs/agent-notes/NOTES-taa.md;
+  reviewed + merged (straight copy-over). Parent: 0.22.0. User: "lets do ER TAA" (DECISIONS 66).
+  - NEW src/Features/ERTemporalAA.cpp + Shaders/LiteShaders/ERTemporalAA.hlsl. Elden Ring = TempAA then single-frame AA:
+    this is the temporal half; ER Anti-Aliasing keeps running after the tonemap.
+  - Plumbing = Bottled Upscaling (FSR / DLSS path, Upscaling.cpp:660-692, 1042-1048, 1834-1893): engine TAA flag
+    (ISTemporalAA taaEnabled) forced on before Main::UpdateJitter (RelocationID 75460 / 77245 + Select(0xE5, 0xE2 / GOG 0x133,
+    1.7.99+ 0x133)) so the engine jitters and writes motion vectors; resolve at Main_PostProcessing (100430 / 107148 +
+    0x1F0 / 0x1E7), then flag off so the vanilla resolve is skipped; flag off around MenuManager::DrawInterfaceStart
+    (79947 / 82084, Bottled Hooks.cpp:864-874). Call sites checked (E8 call, target in game code) before patching; any
+    mismatch fails the feature with a log line. Off / failed: pure pass-through, engine flag restored.
+  - Resolve (clean-room, ER TempAA concepts): closest-depth 3x3 velocity (vanilla ISTemporalAA convention: prev UV = uv +
+    motion), Catmull-Rom history, YCoCg neighbourhood clip / clamp, history weight cut by current vs previous motion length
+    and by the engine TAA mask, log2 blend (history weight 0.9). Resets on activation, resize, ResetHistory, after loading.
+    Debug views: velocity, history weight, clamp amount. Perf overlay "Post/ERTemporalAA".
+  - While active, SharedData reports TAA on: per-frame noise (held still since 0.9.3 with bUseTAA=0) animates again so
+    the TAA averages it. bUseTAA in the INI is not touched.
+
+0.22.0 (2026-12-03) - LLF contact shadows (Bottled parity) + menu with sidebar
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.21.1 (user-confirmed: outdoor lights deferred).
+  User: "some light that previously draw shadow on bottled but not on ours" + "make the UI more easy to navigate".
+  - Cause: Bottled's LLF contact shadows (user's Bottled SettingsUser.json EnableContactShadows true; BottledShaders.log
+    compiles LLF_CONTACT_SHADOWS) were never ported: LiteShaders' LLF never emitted the define and left the 6 b6 fields 0.
+    They give every non-Simple point light a short screen-space shadow, including lights with no shadow map. The local
+    shadow cache port itself was diffed against Bottled and matches (no other cause found).
+  - Ported: Light Limit Fix > Contact Shadows (Bottled settings, defaults and clamps; off by default as Bottled). Bottled
+    latches the define at boot (restart); here the define change recompiles the shaders, no restart. Forward: Bottled's
+    Lighting.hlsl block (DEFERRED only, as Bottled). Deferred light pass: the same trace on owned lights (same gate, noise,
+    steps, t17 depth: the view the Lighting PS marched, bound by DeferredLights.cpp; falls back to the pass depth if unbound).
+  - Menu: sidebar with search, groups (Pipeline, Lighting, Materials, Terrain & Grass, Atmosphere, Post-processing,
+    Performance), a quick on/off box per feature, red = failed; the selected feature's settings on the right; each pane
+    scrolls on its own; sidebar resizable. New window id: opens at 980x720 once.
+  - compile_test: 6 Lighting sets with LLF_CONTACT_SHADOWS (DEFERRED + LLF).
+
+0.21.1 (2026-12-03) - Deferred lights can own outdoor lights (portal-strict flag cleared in frames without rooms)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.21.0. User: "fix the portal-strict rule for outdoor lights".
+  - LLF flags every light without a portal graph PortalStrict (Bottled IsGlobalLight), and the deferred light pass never
+    owns PortalStrict lights, so outdoors (no portal graphs) phases 2 / 3 owned nothing. The flag only acts through
+    LightLimitFix.hlsli IsLightIgnored, which needs RoomIndex >= 0, and RoomIndex is set only for draws whose room is in
+    this frame's room list (built from those same lights' rooms). With no room in the frame, the flag filters nothing:
+    UpdateLights now clears it then. Forward output unchanged (exact); the pass can own those lights. Frames with rooms
+    (interiors with room markers) keep the flag and keep portal-strict lights forward.
+  - Perf overlay LLF line: room count, "(no room filter)" / "(portal-strict lights forward)".
+
+0.21.0 (2026-12-03) - Deferred lights phase 3: shadowed point / spot lights (+ Bottled LLF local-shadow cache); both OFF
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; agent in LiteShaders-wt-dl3, notes in
+  docs/agent-notes/NOTES-dlight-shadows.md; reviewed + merged (straight copy-over). Parent: 0.20.0.
+  - NEW src/Features/LightLimitFixLocalShadows.cpp/.h: Bottled LLF local-shadow cache (Bottled marks it Experimental;
+    upstream CS PR #2757 untested in game by its author), off by default: settings, cache Texture2DArray (PS t102 / t103),
+    LocalShadowCopyCS, slot bookkeeping, caster rotation; LLF light list gets Bottled's cached-slot branch. Replica
+    shaders already had Bottled's cache code (no shader patch for it). Deviation: shadow maps copied at the start of LLF
+    Prepass instead of Bottled's Main_RenderShadowMaps hook (nothing draws into them in between, RENDER_RE.md 8.1).
+  - NEW hooks (Bottled LightLimitFix::Hooks::InstallLocalShadows, LightLimitFix.cpp:2158-2166, same IDs / slots):
+    detours 100419 / 107137 (CalculateActiveShadowCasterLights), 100411 / 107129 (Main_RenderFirstPersonView);
+    vtable 0x10 UpdateCamera on BSShadowParabolicLight / BSShadowFrustumLight. Only when the cache setting is on at
+    startup; IDs resolved + targets checked inside the game code segment first; any failure logged, cache stays off.
+  - Phase 3 "Shadowed lights" box (Deferred lights, off): with phase 2 + the cache on, lights with a filled cache slot
+    are owned by the pass (GetLocalShadow, as forward); engine-mask-only, portal-strict and lightning lights stay forward.
+    Debug: "Local shadow: cache vs engine mask" view, eligibility reasons 13 / 14, heat map hatching.
+  - Also: GrassBucketCulling ComputeFrustumPlanes external linkage (reused); SharedData t102 / t103 binding; patch
+    90-deferred-lights-shadows (Lighting.hlsl). No new b6 offsets / b13 bytes.
+
+0.20.0 (2026-12-03) - Deferred lights cover True PBR ("Include True PBR", off by default)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; agent in LiteShaders-wt-dlpbr, notes in
+  docs/agent-notes/NOTES-dlight-pbr.md; reviewed + merged (Deferred.cpp, compile_test.py 3-way, 0 conflicts). Parent: 0.19.1.
+  - With a deferred-lights phase on and the box ticked, standard True PBR pixels take sun / point / spot lights from the
+    screen-space pass. Bottled's ALBEDO / REFLECTANCE hold PBR indirect weights (bottled Lighting.hlsl:3588/3850/3861),
+    so an owned PBR pixel writes its raw material there (ALBEDO = base colour x vertex colour, REFLECTANCE = AO /
+    metallic / specular level, MASKS.y = 64 marker); the light pass lights it, then writes the forward ALBEDO /
+    REFLECTANCE back through UAVs and clears MASKS2.z, so SSGI / SSS / Dynamic Cubemaps / ER Reflections / the composite
+    see forward values. Forward snaps the owned pixel's material / roughness / normal to the stored precision, so both
+    paths light identical inputs.
+  - Stay forward (new eligibility colours): subsurface, coat, fuzz, hair, glint, foliage, thin surface, interlayer
+    parallax (brown); horizon-occluded reflections (teal); values out of the stored range (white); wet / snow / changed
+    after setup (cyan); skinned, tree anim, glint shaders, LOD land blend at compile time.
+  - Needs typed UAV load + store on the three G-buffer formats (checked; else the box does nothing, logged). G-buffer
+    gets UAVs only while the box is on. No new hooks / offsets / b13 bytes (2 bits in DeferredLights.w). New patch
+    89-deferred-lights-pbr (Lighting.hlsl).
+
+0.19.1 (2026-12-03) - VRAM usage on the performance overlay
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.19.0. User request.
+  - PerfOverlay.cpp: line under the frame graph: this process's dedicated VRAM use / the Windows budget (%), the GPU's
+    dedicated memory, and shared system RAM in use (DXGI 1.4 IDXGIAdapter3::QueryVideoMemoryInfo, polled every 0.5 s).
+    Green < 85 %, orange < 95 %, red + "paging to system RAM" note at the budget. Off silently (logged once) if DXGI
+    1.4 is unavailable. No shader change.
+
+0.19.0 (2026-12-03) - Deferred composite gets Skylighting + IBL (deferred / forward ambient reflections match)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.18.1. User: "lets do 2, 3, and then 4" (this is 2).
+  - The composite was built without SKYLIGHTING / IBL, so deferred ambient specular (Dynamic Cubemaps reflections on
+    PBR / reflective materials) ignored sky occlusion (sky reflections under roofs and in doorways) and the IBL sky
+    term, unlike forward. Now as Bottled DeferredPasses / GetComputeMainComposite: SKYLIGHTING while Skylighting is on
+    (t8 probes, t18 coverage, t19 zenith: the textures forward reads at t50-t52), IBL while IBL is on (t12 sky SH; t11
+    EnvIBL null, DALCMode 2, as forward). Composite shader unchanged (Bottled's branches already there).
+  - Interiors keep one shader: Skylighting.hlsli returns full visibility under InInterior, so the skylighting branch
+    reduces to the env cube already bound at t7 (Bottled's INTERIOR variant result).
+  - compile_test: 18 composite sets with SKYLIGHTING / IBL.
+
+0.18.1 (2026-12-03) - FIX Dynamic Cubemaps disabled on a 512 engine reflection cubemap
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.18.0. User report: Dynamic Cubemaps error.
+  - Log: "[DynamicCubemaps] engine reflection cubemap is 512x512 x6 (Bottled expects 256x256 cube); feature disabled".
+    The port made Bottled's debug-only assert (DynamicCubemaps.cpp:702, texDesc.Width == 1 << (MIPLEVELS - 1)) a hard
+    check. Bottled's release build runs at the engine cube's size (dispatches use desc.Width); the port now does the
+    same: any square 6-face cube of at least 256, 9 mips (Bottled MIPLEVELS), dispatch sizes from the real width.
+    Shaders already read their sizes (GetDimensions): unchanged. With Dynamic Cubemaps off, ER Reflections'
+    material-aware mode was off too (it needs the cubes); both come back with this fix.
+
+0.18.0 (2026-12-03) - ER Reflections material-aware in the deferred composite (SSR option B); rig wrap off on SSS pixels
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.17.0. User decisions 2026-12-03 (DECISIONS 64, 65).
+  - ER Reflections "Material-aware (deferred + Dynamic Cubemaps)" (new checkbox, ON by default; off = the old look):
+    the trace (new TraceMain entry in ERReflections.hlsl, same trace code) runs in Deferred.cpp at Bottled's DrawSSR
+    position (after the Dynamic Cubemaps update, before the composite) on the pixels the composite reflects
+    (REFLECTANCE > 0, not deferred-lit) from the G-buffer normal; output RGBA16F (hit colour, availability), composite
+    t29. Composite variant LS_ER_REFLECTIONS: Bottled's SSR formula with the ER trace in place of NRD
+    (finalIrradiance = lerp(cube, trace, availability), x REFLECTANCE). The classic additive pass skips those pixels the
+    same frame and keeps the vanilla glossy ones: no more double reflection with Dynamic Cubemaps. Rough surfaces
+    (roughness 0.2..0.5 fade) keep the cube (mirror trace, no blur). Needs Deferred + Dynamic Cubemaps; else classic.
+  - ER light rig wrap off on deferred-SSS pixels (vanilla skin with SSS && DEFERRED; True PBR Subsurface non-foliage,
+    non-thin = the pixels SSS marks MASKS.y = 3), as patch 82 does for the ER skin band and Bottled for soft lighting.
+    Plain Lambert + no rig transmission there; foliage / cloth wrap unchanged.
+  - New patch 87-er-reflections-sss-rig (Lighting.hlsl, DeferredCompositeCS.hlsl). compile_test: "ENTRY=<name>" item
+    picks the entry point; ER Reflections TraceMain and composite LS_ER_REFLECTIONS sets added.
+
+0.17.0 (2026-12-03) - Fully deferred lighting, phases 1 (sun) + 2 (point / spot lights); both OFF by default
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; agent in LiteShaders-wt-dlight, notes in
+  docs/agent-notes/NOTES-dlight.md; reviewed + merged (straight copy-over, main unchanged since the copy). Parent: 0.16.0.
+  - NEW Feature "Deferred lights" (src/Features/DeferredLights.cpp/.h, ERDeferredLights.hlsli, ERDeferredLightsCS.hlsl;
+    docs/ER_DEFERRED_LIGHTING_RESEARCH.md): screen-space compute pass after the final depth copy, before SSGI / SSS /
+    the composite. Phase 1 sun: diffuse x albedo into kMAIN, specular to its own R11G11B10 texture added by the
+    composite at t28 (LS_DEFERRED_LIGHTS). Shadow = engine mask x contact shadows (t45) x forward self-shadow x ER AO /
+    contact (t59). Phase 2: LLF clusters (t35-t37, GetClusterIndex / GetAttenuation unchanged); portal-strict, shadowed,
+    local-shadow and lightning lights stay forward. Same diffuse / specular as the forward shader; ER rig stays forward.
+  - One verdict per pixel: Lighting PS writes weight W to MASKS2.z (OwnsLight test shared with the pass), skips what
+    the pass owns; pass adds only where W > 0. MASKS2 = R16G16B16A16_UNORM only while a phase is on (+4 B/px);
+    deferred-lit pixels carry specular tint in REFLECTANCE (composite zeroes it back) and shininess in
+    NORMALROUGHNESS.z. Switches in b13 LiteParams 352..367 (no new permutation bit, PS slot, b6 offset or hook).
+  - Stay forward: True PBR, skinned, skin / face / hair / eyes / fur, env-mapped, multi-layer parallax, complex
+    material, snow, sparkle, aniso, LOD, world map, rim / soft / back, additive layers, wet / snow-covered, caustics,
+    ER GGX specular (LS_ER_SPEC), SSS skin.
+  - Debug views: double-count probe, light-count check, forward-vs-deferred difference, eligibility map, heat map
+    (phase 2). Perf overlay "Deferred lights"; log [DeferredLights].
+  - New patch 86-deferred-lights (Lighting.hlsl, DeferredCompositeCS.hlsl).
+
+0.16.0 (2026-12-03) - Deferred phase B: SSGI on the composite, Dynamic Cubemaps, skin Subsurface Scattering
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; two agents (LiteShaders-wt-composite, -wt-sss), notes in
+  docs/agent-notes/NOTES-composite.md and NOTES-sss.md; merged (Deferred.cpp conflict resolved in Bottled's order:
+  SSGI, SSS, cubemap update, composite). Parent: 0.15.0 (deferred phase A, user-confirmed).
+  - SSGI on the composite (pre-NRD Bottled a4085e248^ DeferredPasses / DrawSSGI / DeferredCompositeCS SSGI block):
+    radiance = diffuse-only kMAIN before the composite (one bounce, no feedback), G-buffer normals; composite LS_SSGI
+    block keeps the AO / IL sliders; Lighting PS stops applying SSGI under deferred; forward fallback (patch 30)
+    unchanged. ER AO behaviour unchanged.
+  - NEW Dynamic Cubemaps (Bottled DynamicCubemaps.cpp/.h, shaders unchanged; on by default as Bottled; PS t30 / t31,
+    ~33 MB): patch 81's ambient-specular fold now sits under !DYNAMIC_CUBEMAPS and returns if Dynamic Cubemaps fails;
+    also updated at BlendedDecals when deferred is off (forward gets the cubes too). Shortcuts (notes): no BC6H, one
+    interior path, small default-cubemap loader. With IBL on, deferred / forward ambient specular differ slightly.
+  - NEW Subsurface Scattering (Bottled SubsurfaceScattering.cpp/.h; on by default, Burley, 16 samples, human + base
+    (beast) profiles): per-draw IsBeastRace from the race keyword in the existing SetupGeometry hook, keyword lookup at
+    kDataLoaded, True PBR subsurface hook as Bottled, DrawSSS before the composite; inert with deferred off. Patch
+    82-sss-er-skin: the ER skin wrap band is off on SSS pixels (SSS && DEFERRED), as Bottled turns soft lighting off.
+  - New patch 85-deferred-composite (DeferredCompositeCS.hlsl). No new hooks, render targets, b6 / b13 bytes.
+  - SSR on the composite: NOT done, awaiting user decision (Bottled's needs NRD; options in NOTES-composite.md).
+
+0.15.0 (2026-12-03) - NEW deferred main path: Bottled hybrid deferred, phase A (DECISIONS 62)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; ported by an agent in D:\Modding\LiteShaders-wt-deferred, notes in
+  docs/agent-notes/NOTES-deferred.md, reviewed + merged. Parent: 0.14.1.
+  - NEW src/Deferred.cpp/.h (Feature "Deferred rendering", ON by default; off = the forward path, no restart): Bottled
+    Deferred.cpp/.h: G-buffer (Albedo R10G10B10A2, Specular R11G11B10, Reflectance R11G11B10, NormalRoughness
+    R10G10B10A2, Masks R11G11B10, Masks2 R16G16; 24 B/px, ~88 MB at 1440p, created on the first deferred frame),
+    StartDeferred (RT slots 2-7 swapped + cleared) at the existing first-opaque-batch hook, Bottled's blend-state
+    override table (524749 / 411364), EndDeferred + DeferredPasses (final opaque depth -> z-prepass copy, composite
+    compute) at the existing BlendedDecals call site (before SSGI, ER Reflections, ER fog), safety restore in
+    RenderWorld. Deferred descriptor bit + DEFERRED define per Bottled State::ModifyShaderLookup / ShaderCache
+    (Lighting 1<<4, Effect 1<<27, DistantTree 1<<8; never sent to the engine; detail-map variants become DEFERRED too).
+  - NEW boot hooks: Bottled's 4 BSShaderRenderTargets::Create call sites (100458 / 107175 +0x3F3 / 0x45B / 0x46E /
+    0x4EF): UAV access on kMAIN, normals, normals swap, motion vectors (the composite writes them). Verified as E8 calls
+    to one function; thunk acts only on its expected target. Installed regardless of the switch (resource flag only).
+  - NEW patch 81-deferred (Lighting.hlsl, DeferredCompositeCS.hlsl): the forward ambient-specular term goes out with
+    the deferred specular (Bottled feeds it via Dynamic Cubemaps, not ported here; PBR metals would lose ambient
+    reflection otherwise); vanilla SSR mask kept in Masks2.y and restored by the composite; ER Reflections reads the
+    engine normal target. ER light rig / ER materials unchanged: rig diffuse in kMAIN, rig specular via the specular
+    target. SSGI stays applied in the Lighting PS (Bottled's composite order = phase B).
+  - Phase B (not done): SSGI on the composite, Dynamic Cubemaps, SSR / ER Reflections on the composite, skin SSS,
+    fully deferred lighting (docs/ER_DEFERRED_LIGHTING_RESEARCH.md).
+
+0.14.1 (2026-12-03) - NEW ER Sharpen (Bottled RCAS) after ER Anti-Aliasing
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.14.0. User: "port rcas"; per-weather LUTs kept (DECISIONS 63).
+  - src/Features/ERSharpen.cpp + package/Shaders/LiteShaders/ERSharpen.hlsl: Bottled Upscaling RCAS (AMD FSR1 RCAS, MIT),
+    math unchanged, as a full-screen pixel pass on the display image after ER AA, before the UI (Bottled: compute on
+    the DLSS output; LiteShaders has no upscaler and the LDR target may have no UAV). Slider -> attenuation as Bottled
+    (exp2(2s - 2)). Off by default (Bottled default off); sharpness 0.5 when ticked; debug view.
+
+0.14.0 (2026-12-03) - Merge of three parallel Bottled-port agents: per-weather grading, Heat Haze, b5 WaterData, Water Effects
+  Author: Claude Code (claude-opus-5-5) for tavvfiq; agents worked in D:\Modding\LiteShaders-wt-{post,water,lighting},
+  notes in docs/agent-notes/. Parent: 0.13.1.
+  - NEW per-place / per-weather colour grading (ERTonemap.cpp/.hlsl): Data\Shaders\LiteShaders\LUTs\ColorGrading.json
+    (Interior LUT, Places by worldspace / cell EditorID, Weathers by Bottled form key 0x<local id>~<plugin> or EditorID;
+    created by the menu's Save mapping). Exterior: weather > worldspace > menu LUT; interior: cell > Interior > menu LUT;
+    no file = old single LUT. Weather changes follow the sky's weather blend (Bottled WeatherTransition), place changes
+    fade 5 s (Bottled location transition). Two LUTs sampled and mixed. Bottled itself keeps LUTs to places only
+    ("LUTs cannot blend"); per-weather LUTs are the ER layer on top (DECISIONS 63).
+  - NEW Heat Haze (HeatHaze.cpp): Bottled HeatHaze port, HLSL already in the replica (identical); fire finder shared with
+    Snow Cover (SnowCover_IsWorldFireSource / SnowCover_CollectFireGeometry, as Bottled); hook at
+    BSShaderAccumulator::RenderEffects start (99940 / 106585, Bottled); main world only. On by default (Bottled).
+  - b5 WaterData filled (SharedData.cpp): Bottled State::UpdateSharedData 5x5 loop + Util::TryGetWaterData, runtime from
+    loaded cells (exterior only; interiors = no water, as Bottled). Wetness shore band, snow / skylight water tests and
+    caustics now get real water heights. Vyn checked read-only (tools/vyn_water_scan.py): no data file needed.
+  - NEW Water Effects (WaterEffects.cpp): Bottled port, caustics texture Data\Shaders\WaterEffects\watercaustics.dds
+    at PS t65 (SharedData::kWaterCausticsSlot); WATER_EFFECTS define (replica caustics / water parallax HLSL already
+    there, identical to Bottled); missing texture = feature fails (unbound slot would black out sunlight underwater).
+  - Not done: skin SSS (Bottled's is deferred-only; waits for DECISIONS 62 deferred path), Unified Water (phase-2 plan
+    in docs/agent-notes/NOTES-water.md), soft sun shadows (check: the 16-tap Poisson filter already exceeds ER's PCF9),
+    sharpen (check: Bottled base = Upscaling RCAS; awaiting user).
+
+0.13.1 (2026-12-03) - FIX ER Reflections never compiled ("cannot open Data\Shaders\LiteShaders\LiteShaders\ERReflections.hlsl")
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.13.0. User: "ER reflection shader is failed to compile".
+  - ERReflections.cpp passed "LiteShaders\ERReflections.hlsl" to PostProcess::CompilePS, which already prefixes
+    Data\Shaders\LiteShaders (PostProcess.cpp EffectPath): the path doubled, the file was never found, the feature
+    disabled itself on first use. Now "ERReflections.hlsl", like every other post effect. The HLSL itself was unchanged
+    and compiles offline (compile_test --only ERReflections 1/1). Only caller with the doubled prefix.
+
+0.13.0 (2026-12-02) - NEW Snow Cover: Bottled Snow Cover port, Vyn config shipped as data
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.12.3. User: "port snow cover with a vyn config", "dont
+  hardcode the config".
+  - NEW src/Features/SnowCover.cpp = Bottled SnowCover C++ on the replica's existing SNOW_COVER shader path (Lighting /
+    RunGrass / DistantTree, SnowCover/SnowCover.hlsli unchanged, identical to Bottled):
+    per-worldspace config Data\Shaders\SnowCover\<EditorID>.json read on worldspace / cell change (no file = no snow),
+    menu edit + Save / Reload / Defaults; textures via the game file system (BSA or loose) with Bottled's default-set
+    fallback -> PS t38-t44 (SharedData::SetSnowCoverViews, rebound after engine state resets); per frame: snowing time
+    from the weather's snow / rain flags and the game clock, snowfall density, seasonal snow line, fire-melt spheres
+    from placed fires near the player -> b6 FeatureData 1984 (336 B, offset guard added); per draw (SetupGeometry):
+    ExtraFlags NoSnow / NoFoliageTint / SnowRooftop / SnowLODTree with Bottled's whitelist / blacklist; SNOW_COVER
+    define; Bottled's True PBR glint-bit lookup strip while it runs. On by default; snow only where a config exists.
+  - Config loader tolerates missing keys (Bottled's defaults); an empty / missing MapTexture forces MapZscale 0 (the
+    shader would read an unbound map as black = -half scale).
+  - NEW data package/Shaders/SnowCover/Vyn.json (Enderal's worldspace EditorID 'Vyn', FormID 0x1D3C in Enderal's
+    Skyrim.esm): material = Bottled Tamriel.json (TomatoRim PBR snow01 / snow02 paths present in the modlist); bounds =
+    Vyn WRLD NAM0/NAM9; no altitude map (none exists for Vyn); snow line summer 36000 (Vyn land-height p95 35792) /
+    winter 20000 (p85 20632), from all 14378 Vyn LAND records. Also Bottled's default/ snow set, whitelist / blacklist.
+  - Not ported: Survival Mode cold (needs ccqdrsse001-survivalmode.esl), its CPU snow map, Bottled's IsSnowFree lite
+    variant pick (deferred-path perf), Skyrim worldspace configs + Skyrim.dds (5.5 MB; Enderal has no Skyrim worldspace).
+
+0.12.3 (2026-12-02) - Rework 0.12 on Bottled's working base: Wetness Effects port, Detail Maps on Bottled's variant scheme
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.12.2. User: build on Bottled's working implementation and
+  put the ER shading on top, do not invent from scratch (DECISIONS 60 rewritten). 0.12.0/0.12.1 hung / crashed (Havok)
+  with the from-scratch weather and detail binding; that code is removed.
+  - REMOVED: LS_ER_WEATHER (ERMaterials rain / snow, its b13 fields, Lighting.hlsl / LightingEval.hlsli hunks).
+  - NEW Wetness Effects (src/Features/WetnessEffects.cpp): Bottled WetnessEffects C++ ported onto the replica's existing
+    WETNESS_EFFECTS shader path: rain intensity from the precipitation emitter + weather particle density, wetness /
+    puddles from the weathers' precipitation fade-in / fade-out, unpaused rain timer, Bottled's per-frame setting
+    substitutions -> b6 FeatureData 256 (240 B, offset guard added); WETNESS_EFFECTS (+ WETNESS_RAIN_FLOW) on every
+    class; vanilla water-ripple hook (po3 SoS via Bottled, skipped when SoS loads); preview overrides. On by default.
+    Not ported: Bottled's NoWetness "lite" variants (deferred-path perf), t70 occlusion map (unread by the HLSL),
+    climate presets UI, UnifiedWater's b5 WaterData (no shore-wetness band without it).
+  - ER Detail Maps rebuilt on Bottled's design: detail code only in a separate Lighting variant (pixel bit 1<<31 =
+    Bottled LightingShaderFlags::DetailMaps -> DETAIL_MAPS + LS_ER_DETAIL in ShaderDefines.cpp), per draw (Bottled
+    State::UpdateLightingVariant + DetailMaps::BindPass): eligible technique + rule -> PS t23 / b8 (one dynamic buffer,
+    updated on change) + PSSetShader(variant), otherwise back to the technique's replica PS; Bottled eligibility and
+    fade-end distance cull. ER on top: overlay albedo (patch 79-er-detail, was 79-er-weather-detail). On by default.
+  - ER BRDF on True PBR glint / thin-surface lobes (patch 80, LS_ER_THIN_GLINT): ER shading on the CS PBR base, back on
+    by default (ER Light Rig option).
+  - ER Fog volumes moved PS t42/t43 -> t57/t58, ER AO t44 -> t59: t38-t44 are Bottled Snow Cover's (SnowCover.hlsli),
+    t57-t59 only appear in PhysicalSky compute (never compiled by LiteShaders).
+  - Snow: Bottled Snow Cover is per worldspace (Data/Shaders/SnowCover/<WorldspaceEditorID>.json); only Skyrim
+    worldspaces ship configs, none for Enderal (Vyn) in the user's modlist: not ported yet.
+
+0.12.2 (2026-12-02) - FIX game hang / Havok crash on 0.12.x: every 0.12 addition opt-in and inert while off
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.12.1. User: 0.12.0 / 0.12.1 crash (Havok int3, same
+  site twice) or hang (live stack: Havok job thread spinning, main thread waiting); ER Detail Maps off still hangs;
+  0.11.7 fine on the same save with a cold shader cache (cache timestamps 19:54-20:00). Root cause NOT found: no 0.12
+  code touches Havok; compile memory / time identical (173 MB, 3.9 s). Fix = 0.11.7 runtime unless opted in.
+  - ER weather (wet / snow) default off; ERMaterials::FrameBoundary does nothing while both are off.
+  - ER Detail Maps default off; the pack is read on the first frame it is on (nothing loads or binds before).
+  - Patch 80 (ER BRDF on glint / thin surfaces) moved from LS_ER_RIG to LS_ER_THIN_GLINT = ER Light Rig option
+    'ER BRDF on True PBR glint / thin surfaces', default off.
+  - Evidence: Lighting PS with the user's defines (0.12 opt-ins off) compiles to instructions identical to 0.11.7
+    (vanilla, PBR terrain, PBR glint skinned, PBR tree). Next: turn the three on one at a time to find the trigger.
+
+0.12.1 (2026-12-02) - FIX 0.12.0 shipped a stale ERMaterials.hlsli (every Lighting shader failed; game hung compiling)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.12.0. User: hang (earlier crash) on 0.12.0. Log:
+  "ERMaterials.hlsli(149,34-49): error X3004: undeclared identifier 'LiteParams::Snow'" for every Lighting PS. The
+  0.12.0 build copied package/ into dist before the ER-prefix rename, and the snapshot is taken from dist, so the zip
+  carried the pre-fix file. No code change: rebuilt so dist matches package/.
+  - tools/snapshot_release.py refuses to snapshot when any package/Shaders file differs from dist (run xmake first).
+  - Zip checked: 382/382 shader files byte-identical to package/Shaders; the user's failing define set compiles.
+
+0.12.0 (2026-12-02) - ER materials: weather wetness + snow cover, detail maps, ER BRDF on glint / thin-surface lobes
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.7. User: "do those 3" (the open items of the ER
+  material layer). Reference read clean-room from the decompiled ER shaders (GXRend_Wet, M[..][Snow..][Shining],
+  M[..][Ov_detail_AN], translucency sources): concepts only. Untested in game.
+  - ER weather (ER Materials > Weather, LS_ER_WEATHER, on by default): rain wetness and snow cover on every Lighting
+    material (vanilla and True PBR), amounts grown / dried by the sky's weather flags in game hours (soak 0.25 h,
+    dry 2 h, cover 1.5 h, melt 8 h; waiting counts, menus pause). Wet (ER rain pass): albedo x (1 - 0.35 wet), metals
+    excepted; True PBR roughness toward 0.12; vanilla materials get a water-film GGX lobe (F0 0.02) on every light plus
+    a sky reflection. Snow (ER snow layer): mask saturate(1 - 1.4 c ((noise - 1) + 2 (1 - up))), up = geometric
+    normal z + bias times cover, procedural world noise; replaces albedo / roughness, flattens the normal, ER "shining"
+    fresnel rim. Not on actors (skinned), faces, hair, eyes. Kept from under roofs by Skylighting's sky visibility.
+    Menu shows rain / snowfall and the current amounts, with preview sliders (not saved). b13 352..415.
+  - ER Detail Maps (new feature, on by default): Bottled Detail Maps foundation ported (Detail Maps Pack rules + sets,
+    diffuse-path matching, PS t23 / b8 per draw from BSLightingShader::SetupGeometry, one immutable buffer per rule),
+    albedo blended as an ER overlay instead of a multiply (LS_ER_DETAIL), bump / roughness as Bottled. No separate
+    detail permutation: non-terrain Lighting shaders carry the code, draws without a rule bind a zero buffer.
+  - ER BRDF on the lobes that still used CS math (patch 80, under LS_ER_RIG): glint base lobe and thin-surface
+    specular widened by the light size with Hammon visibility; thin-surface key-light transmission gets ER's
+    view-dependent lobe (rig transmission strength / power, foliage or cloth wrap). Glint NDF itself unchanged (ER has
+    no glints).
+  - LiteParams weather fields are ER-prefixed: fxc fails a qualified LiteParams::Snow because
+    Permutation::LightingFlags::Snow exists.
+  - Patches 79-er-weather-detail (Lighting.hlsl, LightingEval.hlsli), 80-er-thin-glint (PBR.hlsli); round-trip
+    byte-identical. compile_test: 20 new Lighting sets; WEATHER + DETAIL added to ALLF.
+
+0.11.7 (2026-12-02) - FIX distant fog flicker in 3rd person (height fog followed the orbiting camera)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.6. User: flicker only in 3rd person, tied to camera
+  movement; 1st person steady. ER fog 'base height follows the camera' (default on, user Settings.json) used
+  PlayerCamera cameraRoot z: in 3rd person that node orbits the player, so every pitch / zoom moved the whole height
+  fog (and its ambient height) up and down. Untested in game.
+  - Base = player position z + 120 (1st-person eye height; camera node only when no player 3D). Menu label
+    'Base height follows the player'. 0.11.6 own-previous-camera fix kept (real bug, also motion-related).
+
+0.11.6 (2026-12-02) - FIX distant fog flicker while the camera moves (ER fog history used the wrong camera)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.5. User: the flicker follows camera movement, not time.
+  ERFogInjectCS reprojected its history with the engine's CameraPreviousViewProjUnjittered / CameraPreviousPosAdjust,
+  which belong to whichever of the engine's two world-pass cameras uploaded last (the fault fixed for ER AO in 0.10.9):
+  while moving, history was fetched from the wrong place and sky fog smeared over distant ridges. Untested in game.
+  - ERFogCB gains PrevViewProj / PrevPosAdjust (15 x 16 bytes): last frame's main camera from
+    SharedData::PerFrameSnapshot, recorded per run; history invalid when either frame lacks a snapshot.
+  - REVERTED 0.11.5's ReverseZ::Convert change: ERVolumetricFog::Run already re-reads the depth with the DSV unbound,
+    so it was not the cause (no point carrying the risk).
+  - compile_test --only ERFog 3/3.
+
+0.11.5 (2026-12-02) - FIX distant fog pumping (ER fog read a stale depth copy)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.4. User video 17-26-57: distant ridges alternate
+  between plain fog and visible ridges every ~10-20 video frames, 2-3 frame transitions; overlay identical in both
+  states (fog ran 90/90, sun shadows 90, history 90). Shadow tail ruled out (fShadowDistance 8000 < fog range 14000).
+  Cause (code path): ReverseZ::Convert returned the previous forward-depth mirror whenever the engine still had the
+  main depth bound as a writable DSV; LiteShaders' own passes (ER fog composite, via D3D::DepthSRV) then read a mirror
+  converted earlier in the frame, which can predate distant LOD, so the ridges were fogged as sky on those frames.
+  Untested in game.
+  - Convert(a_ownPass): for own passes the DSV is unbound around the conversion (original OMSetRenderTargets, tracking
+    unchanged) and restored; engine passes keep the old behaviour. First 3 hits logged
+    "[ReverseZ] own pass read depth ... converted with the DSV unbound".
+
+0.11.4 (2026-12-02) - FIX distant mountains fogged as sky by ER Volumetric Fog
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.3. User screenshot: lower ridges fully fogged flat,
+  one far peak crisp and textured ("why is there a mountain not covered by the fog?"). ERFogComposite.hlsl treats
+  forward depth >= skyDepth as sky (half-strength sky haze, fixed distance); default 0.9999 is reached ~150k units
+  out (1 - d ~ near / z), so the farthest mountains were sky. Untested in game.
+  - skyDepth default 0.999999 (far plane); a saved 0.9999 is migrated on load.
+  - Fog density defaults unchanged (user tuning pending: Density / Height density sliders).
+
+0.11.3 (2026-12-02) - god rays: soft shadow test in the volume (large blocks without TAA)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.2 (user: squares still there). The blocks are large
+  and building-shaped = shadow-map texels: ISVolumetricLightingGenerateCS tested each volume cell lit / shadowed with
+  one hard shadow-map compare. Untested in game.
+  - Generate replica: 8 taps on a 2.5-texel disc, fraction lit instead of 0/1 (the VL-only shadow map stays one tap).
+    tools/patches/78-vl-soft-shadow.patch. compile_test --only ISVolumetricLightingGenerateCS 1/1.
+
+0.11.2 (2026-12-02) - god rays: softened volume reads (hard squares without TAA)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.1. User: squares remain with 0.11.1; exterior +
+  interior Volumetric Lighting off removes them; vanilla god rays show the same squares -> inherent to the game's
+  coarse VL volume (each cell lit / shadowed outright), hidden by TAA in vanilla and by DLSS in Bottled; the user runs
+  neither. Untested in game.
+  - ISApplyVolumetricLighting replica: 8 trilinear taps on a rotated 1-cell disc with half-slice offsets (soft tent
+    over ~3 cells) instead of one tap. tools/patches/77-vl-apply-soften.patch. Applies to the replica (Volumetric
+    Lighting feature on); vanilla god rays unchanged. 0.11.1 fog bilinear change kept (correct, cheap).
+
+0.11.1 (2026-12-02) - FIX blocky squares in moonlit fog: ER fog on effects / particles blends between cells
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.11.0 (ER AA user-confirmed). User video 14-43-24 (town,
+  late night, ER Volumetric Fog on with moon shadows, mist sprites everywhere): hard screen-aligned squares in the misty
+  air, user suspects sun / moon rays. ERFogParticle.hlsli Fog() / Light() read the fog volume with Load (nearest cell,
+  160x90 grid = 16 px at 2560x1440); blended geometry (mist / smoke sprites, particles, alpha Lighting, water) took the
+  fog and the fog light of one cell, and the moon shadow makes neighbouring cells very different. The opaque composite
+  already sampled linearly. Untested in game.
+  - LoadBilinear (4 Loads, no free sampler in those shaders) across the screen + interpolation between slices for
+    both the integrated fog and the injected light.
+  - compile_test 4328/4328 (full).
+
+0.11.0 (2026-12-02) - ER Anti-Aliasing (roadmap step 6, camera: AA)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.12 (sun flicker fix user-confirmed). User: "continue
+  with ER AA". DECISIONS 59. Untested in game.
+  - src/Features/ERAntiAliasing.cpp + LiteShaders/ERAntiAliasing.hlsl: single-frame edge-directed AA on the tonemapped
+    image (copy of the LDR target -> AA pass back into it), after the tonemap owner, before the UI; skipped in menus /
+    passthrough. Edge strength, sub-pixel, long-edge reach, thresholds, debug view; overlay line; perf-overlay timing.
+  - Default on. Menu warns if vanilla FXAA (bFXAAEnabled) is also on.
+  - compile_test: ERAntiAliasing.hlsl registered (ps_5_0) - pass.
+
+0.10.12 (2026-12-02) - FIX sun light flicker under Linear Lighting (root cause found by the 0.10.11 probe)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.11. User log 14:24 (300 "sun jump" lines): diffuse
+  (0.605,0.529,0.528), fade 1.000, sunlightScale 2.162 and the light object constant, yet the written sun value flips
+  1.178 <-> 0.560 = sRGB luminance 0.545 x 2.162 (unconverted) vs linear 0.259 x 2.162 (converted). Cause:
+  LLFIsLinearLight (LightLimitFix.cpp) read Light Limit Fix's ext flags from any NiLight; they exist only in point-light
+  runtime data, so for the sun (NiDirectionalLight) it read unrelated bytes that changed as the sun moved, and the sun
+  colour skipped LinearLighting::LightColor's sRGB -> linear conversion on those frames. Bottled checks
+  netimmerse_cast<NiPointLight*> first. This is also the earlier whole-scene "sun haze" pulse that only Linear
+  Lighting off removed. Untested in game.
+  - LLFIsLinearLight: NiPointLight (and spot) only. The sun jump probe stays (logs only > 10 % jumps, max 300).
+
+0.10.11 (2026-12-02) - diagnostic: Linear Lighting sun jump probe
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.10 (user: still flickers; post chain off fixes it,
+  Linear Lighting off fixes it). Bottled's LinearLighting.cpp carries the same temporary probe ("Somnium DirJump").
+  - The first main-view sun value of each frame is compared with the previous frame's; a > 10 % change logs
+    "[LinearLighting] sun jump frame N: lum a -> b, diffuse (...) fade f sunlightScale s dir (...) light p" (first 300).
+    Names which input moves: the sun light colour, its fade, the image-space sunlight scale, or which light it is.
+
+0.10.10 (2026-12-02) - FIX ER AO & Shadows flicker (also standing still): apply step matches its own stored depth
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.9. User (0.10.9): still flickers, also standing still;
+  Temporal 0 = flickers, contact shadows off = flickers, AO off = flickers; only the whole feature off stops it -> the
+  shared apply step. ERAOApply.hlsli decided "this fragment is the surface ER AO was computed for" from PS t17
+  (SharedData::DepthTexture); under Reverse-Z non-replica draws get the forward mirror there and later replica draws
+  can inherit it, so the match (and AO + contact shadows) switched on / off with draw order. Untested in game.
+  - ERAOResolveCS writes (AO, shadow, view depth / 1000) to an RGBA16F output (was R8G8); sky / idle = depth 0.
+  - ERAOApply.hlsli matches the fragment against that stored depth; no t17 read.
+  - compile_test 4326/4326.
+
+0.10.9 (2026-12-02) - FIX ER AO & Shadows flicker while moving: own previous-camera record for reprojection
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.8. User: shadows flicker when moving; ER AO & Shadows
+  off fixes it (user-confirmed toggle). Video 12-39-38 moving frames: the log's and the character's shadow areas change
+  darkness frame to frame. ERAOCS reprojected history with the engine PerFrame CameraPreviousViewProjUnjittered /
+  CameraPreviousPosAdjust, which can belong to the other camera the engine alternates with inside the frame (0.8.6
+  probe: 2 cameras per world pass); still camera = same values, so only motion broke. Untested in game.
+  - ERAOShadows.cpp keeps last frame's ViewProjUnjittered + PosAdjust from SharedData::PerFrameSnapshot (first upload)
+    and passes them in ERAOCB (PrevViewProj, PrevPosAdjust); history only when both frames had a snapshot.
+  - ERAOCS.hlsl uses them. compile_test --only ERAO 2/2.
+  - Not changed (same engine previous matrices, no report yet): ER Volumetric Fog inject, SSGI.
+
+0.10.8 (2026-12-02) - ER AO noise held still while the game's TAA is off (thin-edge flashes)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.7. User video 12-39-38 (Sky Sync on, sun-haze pulse
+  gone; "not that flickering"): static-camera single-frame flashes only on thin geometry (dead-tree branches, log, spear),
+  brighter on flash frames, every ~8 capture frames. ER AO rotates its sample pattern with its own frame counter;
+  thin edges fail the history depth test, so raw per-frame noise shows without TAA (TLP bUseTAA=0). Untested in game.
+  - SharedData::GameTAA(); ER AO + contact shadows frame index = 0 while it is off (static pattern; history still blends).
+
+0.10.7 (2026-12-02) - diagnostic: Sky Sync hang trace
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.6 (user: game hangs; log stops 2 s after the world
+  loaded, every thread silent). Static review found no unbounded loop in SkySync.cpp.
+  - First 40 Sky::Update calls log vanilla enter / done / Sky Sync done; first 40 UpdateColors hook calls logged.
+    The last trace line before the log stops names the stuck half.
+
+0.10.6 (2026-12-02) - Bottled Sky Sync ported (sun / moon light steered from the real sky, shadow direction in steps)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.5. User: sunset flicker remains with ER Light Shafts,
+  ER auto exposure, ER fog, IBL, cubemap throttle each off; Linear Lighting off stops the brightness pulse but "the
+  shadow flicker is still there". Bottled runs Sky Sync as a core feature (the user's Somnium build adds shadow steps);
+  LiteShaders ran vanilla sun shadow re-aims. DECISIONS 58. Untested in game.
+  - src/Features/SkySync.cpp: Sky::Update detour (25682 / 26229, after vanilla): sun disc + light aimed at the sun path
+    (vanilla arc / alternate southern / northern / custom), moons as night casters (brightest / Masser / Secunda, zenith
+    fallback), caster fade over Shadow Transition Duration (300 game s), Somnium shadow steps (1.0 deg, 1.0 s glide),
+    min shadow elevation 7 deg, sun disc / glare horizon fade, sky rotated by the cell north rotation, interiors only with
+    the sunlight-shadows cell flag, disabled worldspaces list (Bottled defaults). gSunPosition 527924 / 414871.
+  - Colours: from VolumetricLighting.cpp's Sky::UpdateColors detour (now split: VL capture -> Sky Sync night colours +
+    horizon dim of sunlight / VL -> VL god-ray settings, Bottled Hooks.cpp order).
+  - SKSE kPostLoadGame / kNewGame snap the light (Bottled game-load transition).
+  - Off on conflict: EVLaS.dll (InstallHooks fails the feature), DVLaSS.esp (stays idle, logged).
+  - Dropped: Physical Sky / Effects 11 / LL sunlight-colour overrides, moon phase intensity sliders (they only feed
+    those), celestial-transition requests, debug section, Somnium diagnostics.
+  - Overlay: "Sky Sync: <status>, caster <sun|Masser|Secunda|zenith>[ (transitioning)], shadow direction step this frame
+    N deg[, gliding]". Default on.
+
+0.10.5 (2026-12-02) - FIX game hang while shaders recompile (e.g. after toggling IBL)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.4. User: hang when disabling IBL while compiling.
+  Log 11:41:47: cache cleared (15903 permutations to rebuild), then the render thread blocked on PBR terrain shaders
+  (ShaderCache::Ensure, 0.9.5): 10002 / 962 / 4391 / 4996 / 6951 ms in a row. Ensure was added for black terrain whose
+  real cause was the technique numbers (0.9.7). Untested in game.
+  - ShaderCache::Ensure removed: a PBR terrain quad is skipped until its replica is ready; the draw's request promotes it
+    to the normal compile lane, and the precompile queues terrain variants first. Log line now says it is waiting.
+  - 0.10.4 sun-glare change kept (correct under Reverse-Z) but it was not the flicker: the flicker follows the throttled
+    water-cubemap face (video 11-37-57 overlay: dark frame faces 10, bright frame faces 04); IBL / throttle toggle test
+    pending.
+
+0.10.4 (2026-12-02) - FIX sun glare switching on / off every frame under Reverse-Z (sun-haze flicker)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.3 (user: works, still flickers; video 11-24-23).
+  Measured: steady ~0.7 s, then ~0.7 s of pulsing, repeating every ~1.45 s (a per-frame on/off at ~90 FPS aliased by
+  the 48 FPS capture); the bright frames carry a full sun glare around the sun, the dark ones none. Sky.hlsl
+  GetSunGlareVisibility chose the sky test from the bound projection (IsReverseProjection); the engine alternates
+  cameras inside the frame (overlay "camera changes 2"), so on some frames the reversed kMAIN depth was tested with
+  the forward rule: no sky found, glare off. Untested in game.
+  - Sky.hlsl: under REVERSE_Z the sun-glare sky test is depth <= 0 (kMAIN is always reversed then).
+    tools/patches/75-sun-glare-reverse-z.patch. compile_test --only Sky 98/98.
+
+0.10.3 (2026-12-02) - FIX packaging: shaders shipped at the mod root in 0.10.1 / 0.10.2
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.2. User log 11:17 (0.10.2): "shader: cannot open
+  Data\Shaders\Lighting.hlsl" for every replica; ReverseZ, ER Atmosphere, Light Shafts, Tonemap, IBL, Skylighting,
+  TruePBR glints failed. The zips had the Shaders\ contents at the archive root (0.10.0 was fine).
+  - xmake.lua after_build: fresh dist, package\Shaders and package\SKSE copied in by folder (the 0.10.1 reorder used
+    os.cp("package/*", dist) into a missing dist, which flattened Shaders\). Code unchanged from 0.10.2.
+  - Install: remove the stray top-level .hlsl files / shader folders 0.10.1 / 0.10.2 left in the mod folder (MO2:
+    reinstall the mod with Replace).
+
+0.10.2 (2026-12-02) - ER Reflections (roadmap step 5): screen-space trace + camera probe, off by default
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.1. Coordinator-queued roadmap item (item B).
+  Clean-room; design docs/ER_REFLECTIONS_DESIGN.md, DECISIONS 57. Untested in game.
+  - src/Features/ERReflections.cpp + LiteShaders/ERReflections.hlsl: after the opaque world (BlendedDecals call site,
+    before the ER fog composite), Fresnel-weighted reflections on glossy pixels (vanilla SSR mask from
+    kNORMAL_TAAMASK_SSRMASK.w, decoded view normals), screen-space trace (static per-pixel offset, no per-frame jitter),
+    miss -> the engine's camera reflection cubemap, or the DALC ambient when no face rendered for 30 frames.
+  - Main-camera snapshot (BindForPost), forward depth under Reverse-Z. Settings: strength, glossy-mask strength,
+    all-surface floor, max distance, steps, thickness. Overlay line.
+  - Packaging: xmake.lua after_build copies package/* before the DLL (fix from 0.10.1).
+
+0.10.1 (2026-12-02) - ER local fog volumes (inside ER Volumetric Fog)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.10.0. User request: "port the local fog volumes too",
+  sources Auto + JSON. Clean-room after Elden Ring's placed fog volumes (concept only). Design:
+  docs/ER_FOG_VOLUMES_DESIGN.md, DECISIONS 56. Untested in game.
+  - src/Features/ERFogVolumes.cpp: auto volumes from placed references whose model is under meshes\effects\ with
+    "mist" (density 20, height 0.35 x radius) or "fog" (15, 0.5) in the name, ellipsoid from the 3D world bound,
+    rescanned every 60 frames / cell change within the fog far distance; every matched model logged once. Optional
+    hiding of the matched billboards (off by default). JSON volumes from Data\SKSE\Plugins\LiteShaders\FogVolumes    *.json (box / sphere, centre, extents / radius, rotation z, density, sRGB colour, edge + height falloff; worldspace /
+    cell EditorID / cellFormID+plugin filter), re-read once a second while the menu is open. Example.json places
+    nothing.
+  - Up to 32 volumes per frame (distance + behind-camera cull, nearest first) in a structured buffer at the inject
+    pass CS t3; ERFogCB gains Volumes (count). Volumes add density + albedo tint per froxel, so they get the fog's sun
+    shadows, temporal history, composite and blended-geometry fog.
+  - Menu (ER Volumetric Fog > Local fog volumes): toggles, density scale, JSON count, active / culled list; overlay
+    line "fog volumes: N active, M culled". Only while ER Volumetric Fog runs (off by default).
+
+0.10.0 (2026-12-02) - Bottled Volumetric Lighting ported (game god rays replaced)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.9. User request after the sun-haze flicker survived ER
+  Light Shafts / ER Tonemap auto exposure / ER Volumetric Fog off; TLP has vanilla volumetric lighting on and TAA off.
+  DECISIONS 55. Untested in game; not proven to be the flicker's cause.
+  - src/Features/VolumetricLighting.cpp: replica Generate / Raymarch (one dispatch for all slices) / BlurH / BlurV
+    compute shaders swapped in at Renderer::DispatchCSShader (75532/77329) by BSComputeShader name (vtable slot 2
+    hook); raymarch loop patch at 100309/107023 +0x406 (FF 50 10) / +0x4A9 (0F 82 ..) applied only while the replica
+    raymarch is ready, reverted when off / failed; blur group counts + b1 VLData as Bottled.
+  - Per location (exterior / interior with sky + sky lighting + sun shadows): enable + Low/Medium/High via the
+    engine's quality setter (100297/107014, 100299/107016); god-ray strength, sun focus, shaft definition applied after
+    Sky::UpdateColors (25686/26233); b6 volumetricLightingSettings (offset 2320, guarded). Vanilla flag / INI quality
+    restored when the feature is off.
+  - ImageSpaceShaders: ISApplyVolumetricLighting + ISCompositeLensFlareVolumetricLighting replicas while the feature
+    runs (with or without Linear Lighting; ENABLE_LL only under it). Composite volumetric colour converted to linear
+    under Linear Lighting (closes the STATE known gap).
+  - Overlay line: status, quality, raymarch patch, replica dispatches per frame.
+
+0.9.9 (2026-12-02) - ER fog flicker probe (overlay)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.8 (user: still flickers). Diagnostic only.
+  - Performance overlay, under "ER fog:": per second, frames / call site reached (BlendedDecals, main world) / fog ran /
+    ran with sun shadows / ran with valid history. Flicker cause candidates it separates: fog skipping frames (call site
+    not reached every frame), sun shadows switching, temporal history resets.
+
+0.9.8 (2026-12-02) - sun light flicker: ER fog keeps the last sun shadow capture for a few frames
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.7 (terrain fix user-confirmed). User video 10-21-31:
+  "light from the sunlight is flickering". Measured: whole frame incl. sky steps +-5 luma (mean) in 2-frame bursts;
+  bright = 0.89 x dark + 20 (an additive haze layer, not exposure). ER fog (running, ER Atmosphere standing down) gets
+  ShadowCapture's cascades only on frames where the engine drew the shadow mask before the fog pass; on the others it
+  rendered without sun shadows = the whole lit volume brighter. Bottled never invalidates its capture.
+  Untested in game.
+  - ShadowCapture: ShadowMap() / LightData() return the latest capture up to 8 frames old (was: this frame only).
+  - Also in this build (from 0.9.7 work): precompile queues PBR + Landscape Seams terrain variants first.
+
+0.9.7 (2026-12-02) - FIX black PBR terrain outside the player's cell: wrong Lighting technique numbers
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.6. User: only the cell the player stands in renders,
+  the others turn black and swap when crossing cells; 0.9.6 log had no probe / seams warnings and PBR terrain PS only
+  for technique 8. Cause: TruePBR.cpp's technique constants said MTLandLODBlend = 16 and TreeAnim = 11; CS/Bottled
+  (ShaderCache.h:663-685) has MTLandLODBlend = 19, TreeAnim = 12 (16 = Eye, 11 = MultilayerParallax). Cells other than
+  the player's draw with MTLandLODBlend, so their PBR land material went through the non-PBR setup and the vanilla
+  shader: black. Same wrong 16 in Hooks.cpp (PBR terrain wait / Ensure / probe) and the 0.9.6 precompile. Untested in game.
+  - TruePBR LT constants corrected (also fixes PBR tree-anim material setup: TreeAnim 12).
+  - Hooks.cpp / ShaderCache.cpp: terrain techniques 8 and 19.
+  - Precompile: PBR + Landscape Seams variants of every terrain pixel permutation queued first (0.9.6 log: four 5-8 s
+    render-thread compiles after the cache wipe).
+  - No shader change (compile_test --only Lighting 1824/1824 from 0.9.6 stands).
+
+0.9.6 (2026-12-02) - black terrain quads: Landscape Seams empty weight maps refused + terrain draw probe
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.5 (not fixed: quads now draw black, then correct later;
+  log: PBR terrain shaders ready in 2-5 ms, so not the compile). Not in Bottled. Black = every texture weight 0 or
+  no base colour bound. Untested in game.
+  - Landscape Seams: a healed quad whose weight grid has empty vertices is not published (warn "[LandscapeSeams] quad
+    x,y: N of 289 weight-grid vertices empty; seam blend skipped"); the quad keeps its own weights until a rebuild.
+  - LandscapeSeams.hlsli: an all-zero weight sample keeps the vertex weights (tools/patches/74-seams-empty-weights.patch).
+  - Terrain probe (Hooks.cpp): a terrain draw with a base colour slot t0-t5 unbound, or a PBR terrain pass without the
+    PBR shader, warns once: "terrain probe: PS XXXXXXXX drawn with base colour slots missing ...".
+  - compile_test --only Lighting 1824/1824.
+
+0.9.5 (2026-12-02) - PBR terrain never skipped while its shader compiles (flat untextured terrain quads)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.4. User video 09-42-38: whole terrain quads flat grey
+  (no texture, straight quad edge), not in Bottled. Cause: a PBR landscape pass cannot use the vanilla shader, so
+  Hooks.cpp BeginTechnique skipped the draw until the PBR replica was compiled on demand; behind a busy compile queue
+  that took seconds and the distant-LOD ground showed through (also explains 0.8.6 video 03-34-31: pale patches with
+  fewer lit draws). Bottled precompiles every permutation incl. TruePBR at load, so its terrain never waits.
+  Untested in game.
+  - ShaderCache::Ensure: PBR terrain (technique 8 / 16) VS + PS compile on the render thread the first time a quad
+    needs them (one hitch, disk cache afterwards). Log: "shader Lighting PS XXXXXXXX: compiled on the render thread
+    (N ms, ready)"; a quad still skipped logs "True PBR terrain VS .. / PS ..: no replica (compile failed?)".
+  - Precompile: no second Lighting queue pass at startup.
+
+0.9.4 (2026-12-02) - background precompile of every vanilla shader permutation (Bottled-style)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.3. User: our shader cache is much smaller / faster than
+  Bottled's, and some objects look unconverted with no compile visibly running. Cause: LiteShaders compiled lazily
+  (only permutations a draw asked for; that draw used the vanilla shader until the replica was ready). User session
+  08:56-09:05 (after a cache wipe): 1478 permutations compiled over 9 minutes of play. Bottled precompiles every
+  vanilla-table permutation at load (BSShader::LoadShaders hook): 13,598 cache files / 998 MB vs our 1,992 / 75 MB.
+  Untested in game.
+  - ShaderCache: each class's vanilla vertex/pixel tables are queued at its first BeginTechnique and handed to the
+    compiler 64 per frame ("precompile: <class> N permutations queued", "... handed to the compiler"); restarts after
+    a feature toggle / hot reload clear. PBR / seams variants with no table entry stay on demand.
+  - ShaderCompiler: background lane, used only while no draw is waiting, on at most half the workers; a draw asking
+    for a queued permutation promotes it to the normal lane.
+  - Config precompileShaders (default on) + menu checkbox "Precompile all shaders".
+  - No shader change (compile_test 4313/4313 from 0.9.2 stands).
+
+0.9.3 (2026-12-02) - per-frame shader noise held still while the game's TAA is off (foliage specks)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.2 (purple rocks user-confirmed fixed). User video
+  08-36-19: single-frame bright specks on sunlit leaves; contact shadows off / ER Materials off did not change it. TLP
+  profile EnderalPrefs.ini bUseTAA=0: replica shaders rotate shadow PCF kernels and IGN dithers per frame
+  (SharedData FrameCount), which only TAA / an upscaler blends. Untested in game.
+  - SharedData: FrameCount = 0 while bUseTAA:Display is off (static dither); FrameCountAlwaysActive keeps counting
+    (Skylighting probe cycle). Log: "shared data: game TAA off, per-frame shader noise held still".
+  - No shader change (compile_test 4313/4313 from 0.9.2 stands).
+
+0.9.2 (2026-12-02) - ENB complex grass decoded on the non-PBR grass path (purple ground rocks)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.1. User report (0.9.1 in game): unselectable ground
+  rocks draw flat blue-purple (fine under Bottled). Cause: TLP's "Rock Grass for ENB Complex Grass SE" /
+  "Tamrielic Grass for ENB Complex Grass" use complex-grass atlases (diffuse top half, normal map bottom half); only
+  RunGrass GRASS_LIGHTING (CS Grass Lighting, PBR grass here) decodes them, LiteShaders' ER grass path sampled the
+  whole atlas. Untested in game.
+  - RunGrass non-GRASS_LIGHTING pixel shader: complex detection as the GRASS_LIGHTING path does (bottom-left texel is a
+    unit normal, b6 ComplexGrassThreshold 0.03; Grass Optimizations' per-bucket probe is not built, so the pixel test
+    runs), colour and depth alpha sampled from the top half. tools/patches/73-complex-grass.patch.
+  - Not done: the atlas normal half is not used for lighting (ER grass lights by terrain normal).
+
+0.9.1 (2026-12-02) - True PBR grass + PBR terrain parity check with Bottled (CS port, roadmap step 1)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.9.0. User request (reprioritised before ER items B-D):
+  PBR grass / ground clutter render flat blue-purple without it (correct under Bottled); terrain path parity.
+  Design: docs/PBR_GRASS_TERRAIN_PARITY.md. Untested in game.
+  - PBR grass (src/Features/TruePBRGrass.cpp, port of Bottled TruePBR grass): grass forms with a PBR model get a PBR
+    grass material (kMenuScreen marker) at BSGrassShaderProperty construction; their passes use CS grass technique 9
+    = replica RunGrass TRUE_PBR + GRASS_LIGHTING (normal / RMAOS / subsurface / fuzz / emissive at PS t2-t6, PerMaterial
+    at PS b1). The vanilla FlatLit technique stands in for technique 9 (fog / shadow mask / alpha test), Hooks.cpp swaps
+    the replica in. Grass Optimizations captures PBR buckets (textures + constants, material window at PS b1).
+  - Forward PBR grass: direct specular added to the colour output (no deferred composite) and the Skylighting sample
+    without shadow-cascade visibility (tools/patches/72-pbr-grass-forward.patch).
+  - b6 GrassLightingSettings get Bottled's Grass Lighting defaults (read only by PBR grass).
+  - True PBR menu: "PBR grass: active, N grass properties converted".
+  - PBR terrain: line-by-line diff against Bottled (VALIDATION 0.9.1); no difference in the LOD-land blend path, so no
+    terrain code change in this release.
+
+0.9.0 (2026-12-02) - ER volumetric fog completion (roadmap step 4): water fog + automatic ER Atmosphere hand-off
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.7. User request: finish the ER roadmap ("the ER port
+  one"); item A of A-D. Design: docs/ER_FOG_COMPLETION_DESIGN.md. Untested in game.
+  - Water surface fogs from the ER fog volume (Water.hlsl LS_ER_FOG, both the vertex-colour and the refraction path,
+    after IBL; main view only). tools/patches/71-er-fog-water.patch.
+  - ER Atmosphere stands down by itself while ER Volumetric Fog composited this or the last frame
+    (ERVolumetricFog_Running()); menu text + log line + overlay line. No more turning it off by hand.
+  - Overlay lines: "ER fog: <status>", "ER Atmosphere: running / standing down".
+  - Defaults unchanged (ER Volumetric Fog off, ER Atmosphere on).
+
+0.8.7 (2026-12-02) - terrain ports from Bottled Shaders: Terrain Blending, Landscape Seams, LOD Blending, Terrain Helper,
+  Extended Materials, Horizon Fix
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.6. User request: port the Bottled terrain / landscape
+  features (picked: terrain set + Extended Materials + Horizon Fix). Untested in game.
+  - LOD Blending (on): LOD_BLENDING define + b6 lodBlendingSettings @736 (LOD terrain / object / snow brightness and
+    gamma, disable near-terrain vertex colours).
+  - Extended Materials (on): EXTENDED_MATERIALS define + b6 extendedMaterialSettings @48. Parallax occlusion, Complex
+    Material (PGLite's complexmaterial meshes now render as intended), terrain parallax / height blending, parallax and
+    normal-map shadows. Legacy terrain mode turns bLandSpecular on.
+  - Terrain Helper (on; active only with TerrainHelper.esp = LandscapeDefault texture set): landscape texture-set
+    height maps (slot 3) bound at PS t92-t97 per quad + ExtraFeatureDescriptor bits 0-5 / 9. Called from True PBR's
+    LAND SetupMaterial detour (before PBR replaces the material) and BSLightingShader::SetupMaterial vfunc.
+  - Landscape Seams (on; needs True PBR hooks + Lighting replacement): quad-border texture blending + up to 4 borrowed
+    layers. CS LightingShaderFlags::LandscapeSeams (bit 5) set in True PBR's GetRenderPasses for healed MTLand /
+    MTLandLODBlend passes -> LANDSCAPE_SEAMS PS; the engine lookup never sees the bit (vanilla terrain draws while the
+    permutation compiles). PS t104-t121 bound in BSLightingShader::SetupGeometry (Hooks.cpp).
+  - Terrain Blending (on; Reverse-Z off): objects fade into the ground. Hooks: Main::Render -> RenderDepth
+    (35560/36559 +0x395/0x395/0x3B3) and BSBatchRenderer -> RenderPassImmediately (100852/107642 +0x29E/0x28F), both
+    E8-checked. Near terrain drawn twice in the z-prepass (second depth target + Utility OFFSET_DEPTH VS), blended
+    depth (DepthBlend.hlsl, R32F + R16), terrain + kNoTransparencyMultiSample passes deferred to RenderWorld ->
+    BlendedDecals (ScreenSpaceGI's call site) with alpha blending, mask at PS t55, b6 terrainBlendingSettings @1488.
+    Forward alpha output: tools/patches/70-terrain-blending-forward.patch. After the deferred terrain, kMAIN is copied
+    into the z-prepass copy. bEnableLandFade off while active. Stands down under Reverse-Z.
+  - Horizon Fix (on; active only with HorizonFix.dll): HORIZON_FIX define for Water/Sky, b6 horizonFixSettings @2336
+    (far water distance), optional override of the plugin's band / degrees / skirt radius / rim quality.
+  - HiZ Occlusion: reversed-depth detection now requires Reverse-Z active (the R32F blended copy is forward).
+    Grass HiZ pyramid reads the original kMAIN SRV while Terrain Blending swaps the engine table.
+  - First load: full shader cache rebuild (new defines on every class).
+
+0.8.6 (2026-12-02) - far-LOD haze flicker: post passes use the world pass's first (main) camera
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.5.
+  User video 03-27-48 (0.8.5 probe, ER Atmosphere on, Sky depth 1.0 did not help): frames 100-115, far mountain
+  luma ~99 on every frame whose world pass ended on another camera (8 uploads, last differs from first) and ~96 on
+  every frame ending on the first camera (9 uploads); age always 0. The camera snapshot for post passes (and the
+  LLF eye) was the LAST PerFrame upload of the world pass.
+  - Snapshot = FIRST PerFrame upload of the world pass (main view). 0.8.5's 2-frame camera reuse kept (harmless).
+  - Overlay camera line: "pass ends on first camera / another camera (post uses first)".
+
+0.8.5 (2026-12-02) - far-LOD flicker: post chain no longer skips frames without a fresh camera
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.4.
+  User: unticking ER Atmosphere stops the LOD flicker. Only distant geometry (where the haze is visible) switched
+  between two brightness levels = the haze present on some frames, absent on others. PostProcess::Run skipped the
+  whole post chain when no main-world PerFrame snapshot was taken that frame.
+  - Post passes use the latest main-world camera snapshot up to 2 frames old (SharedData::CameraAge,
+    kMaxPostCameraAge); older (loading, menus) still skips as before.
+  - Overlay camera line shows the snapshot age (0 = this frame).
+  If the flicker remains, the overlay line decides the other case (post camera DIFFERS from first = two cameras).
+
+0.8.4 (2026-12-02) - ER character fill, Grass Collision, LOD-flicker camera probe
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.3.
+  User (0.8.3 runtime): character flicker gone (confirms the vanilla character light cause); character now too dark,
+  "not lit by moonlight" (moon behind the player: the camera side only had ambient); LOD still flickers; port
+  Grass Collision.
+  - ER Light Rig "Character fill" (on, strength 1, AO weight 0.5): skinned actors get a soft diffuse light from the
+    camera (tilted up), scaled by the average engine ambient (sky + ground), so it follows time of day / weather and
+    has no texture input. b13 336..351 RigCharacter; ERLightRig.hlsli only (no replica patch change).
+  - Grass Collision (Bottled port, on): actors bend grass within 2048 units. Main::Update call site
+    (35565/36564 +0x748/0xC26/0xC38, E8-checked) builds the collider list; BSGrassShader SetupTechnique (vtable slot
+    2, not Bottled's SetupGeometry, which Grass Optimizations skips for its batches) binds VS b5 / t100.
+    GrassOptimizations CollisionDistance default 2048 (was 0) + slider. Shaders already shipped (Bottled bytes).
+    Not ported: TrackRagdolls / EnableBlur (unused in Bottled). Bottled's list-shape skip fixed (kList).
+  - Overlay: "Camera uploads in world pass N, camera changes K, post camera = first / DIFFERS from first" (the
+    distant-LOD flicker: only the far mountain shifts ~2.6% between two levels, not face-correlated; suspect the
+    post passes' camera snapshot = last PerFrame upload of the world pass).
+  - First load: shader cache rebuild (new define).
+
+0.8.3 (2026-12-02) - actor flicker fix: vanilla character light off
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.2.
+  0.8.2 probe video (02-50-19): every dark frame rendered cubemap face 5 (mask 0x20) alone, every bright frame another
+  face; ambient (DALC) set once per frame from the main view, constant; no draw lost its sun. So nothing LL converts
+  changes - the actor-only term is the engine character light, whose strength is the 1x1 mip of an image-space
+  texture (BSLightingShader t11) that follows the last-rendered cubemap face. Vanilla renders all faces every frame
+  (stable last face); the throttle renders one, so the down face (dark) makes the light ~0 on those frames. Under
+  Linear Lighting that light is most of an actor's night lighting (ambient is converted to linear, much smaller),
+  hence LL off "fixed" it.
+  - ER Light Rig: new "Vanilla character light" (default off, like Bottled's SSS EnableCharacterLighting); the rig's
+    sky / ground fills light actors instead. Restored whenever the rig, its failure or Lighting replacement is off.
+  - Water cubemap throttle stays on by default; its tooltip names the interaction.
+  - Overlay probe lines from 0.8.2 kept.
+
+0.8.2 (2026-12-02) - actor flicker diagnostics (water cubemap throttle + Linear Lighting)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.1.
+  User isolation: actor near-black single frames need BOTH the water cubemap throttle and Linear Lighting
+  (throttle off = gone, LL off = gone, LiteShaders off = gone). Dark frames match one throttled cubemap face
+  (overlay CUBEMAP_REFLECTIONS=70). LOD flicker stays with throttle off / replace shaders off = separate issue.
+  0.8.1's LLF shadow theory is disproved (0 shadow casters in the scene); its changes stay (harmless, Bottled logic).
+  - Overlay probe (Linear Lighting line): DALC (ambient) updates per frame from the main view vs inside the cubemap
+    render with their +X colour, lit draws without a sun light, sunlight scale; cubemap calls and face masks.
+  - Throttle tooltip notes the known issue. Default unchanged (on) so the probe can catch it; no fix yet.
+
+0.8.1 (2026-12-02) - LLF shadow-light flicker
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.8.0.
+  User video (night, 80 FPS): the player character and nearby grass go near-black for single frames, irregularly,
+  background unchanged = one point light near the player dropping out of the Light Limit Fix list.
+  - LLF: a shadow light's mask channel is used only while the light is in this frame's shadowLightsAccum (Bottled
+    IsShadowMapRendered; RemoveLight leaves a stale maskIndex, so a re-added light read another light's shadow).
+  - LLF: an omni shadow light the engine gave no shadow map this frame is lit unshadowed for that frame instead of
+    being dropped (spot lights still dropped). Bottled does this with its local shadow cache (not ported).
+  - Overlay: "LLF: N lights, shadow casters (masked / unshadowed omni / spots dropped / stale masks), eye source".
+
+0.8.0 (2026-12-01) - ER grass lighting, shader compile progress bar
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.7.3.
+  User: grass too bright and a little floating; lighting flickers - still compiling?; wants a Bottled-style compile
+  progress bar. User chose ER-style clean-room grass lighting over the CS Grass Lighting port; Grass Collision skipped.
+  - ER grass lighting (new, ERMaterials "ER grass lighting", on; define LS_ER_GRASS_LIGHT, patch 68, b13 304..335):
+    blade occlusion toward the root from the height above the instance root (root light 0.35 over 30 units), the
+    mesh's baked vertex occlusion restored (the replica divides it out of the vertex colour), terrain N.L on blades
+    scaled to 0.75, sun transmission toward a viewer looking into the sun (0.5, power 6, stronger toward the tips).
+    Applies to sun, LLF point lights and ambient; both the engine and the instanced (Grass Optimizations) paths.
+  - Shader compile progress bar: top-centre "compiling shaders N / M" while background compiles run (menu open or
+    not), "ready" for 2 s after. ShaderCompiler::Finished().
+  - compile_test 3539 cases (+ER grass light sets).
+  - Changing the grass lighting toggle recompiles grass shaders (first load after install too).
+
+0.7.3 (2026-12-01) - Grass Optimizations: cull the pre-world main pass
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.7.2.
+  - User overlay (0.7.2): the 84k leftover engine grass draws were all "no cull yet" into depth target MAIN: the
+    engine draws main-camera grass into kMAIN before Main::RenderWorld, and the port only built the cull inside
+    RenderWorld (a LiteShaders restriction; Bottled culls at the first main-camera grass draw). Now the cull runs at
+    the first grass draw whose PerFrame is the main camera and whose depth target is kMAIN (or inside RenderWorld).
+  - SharedData::LastPerFrameUpload: the engine's latest PerFrame upload of any view (CS frameBufferCached), used by
+    the grass cull instead of the RenderWorld-only snapshot.
+
+0.7.2 (2026-12-01) - Grass draw diagnostics
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.7.1.
+  - User overlay (wilderness, 10 FPS): CPU-bound, 93 ms and 85841 draws "before world pass", 2002 in the world pass;
+    grass: 84216 engine draws replaced, 84389 still issued -> some pass before the main world draws every visible
+    grass group one by one. Overlay grass line now splits the remaining engine draws by reason (no main-camera
+    cull yet this frame / vanilla technique / uncaptured shape) and by depth-stencil target (= which pass).
+
+0.7.1 (2026-12-01) - Performance overlay
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.7.0. Request: "create a performance overlay so we can debug".
+  - Performance overlay (new, core setting perfOverlay, off; toggle with Home = perfOverlayKey 0xC7, or the menu
+    checkbox): FPS, frame time, 1% low, worst frame, 240-frame graph; main-thread split at engine milestones (before
+    world pass / world pass / world end -> post / post + UI / Present wait) with draw calls per part; CPU-vs-GPU-bound
+    hint from the Present wait; shaders still compiling; CPU + GPU time per LiteShaders pass (Prepass, Post, Tonemap
+    via D3D11 timestamp queries, 6 frames in flight, never stalls; FrameBoundary CPU only); Grass and HiZ stats lines
+    (Feature::DrawOverlayStats). 0.5 s averages.
+  - Draw counters: 8 d3d11 context detours (Draw*, Dispatch*), installed the first time the overlay is shown.
+    Nothing measured while hidden.
+  - Menu title shows the real plugin version (was hard-coded 0.5.0); hot reload polls only while the menu is open.
+
+0.7.0 (2026-12-01) - Reverse-Z, Grass Optimizations, HiZ occlusion culling, water cubemap throttle
+  Author: Claude Code (claude-opus-5-5) with three parallel subagents and one review subagent, for tavvfiq. Parent: 0.6.0.
+  Why: wilderness FPS and distant LOD flicker (both pre-date LiteShaders' own passes; the user's Bottled Shaders setup
+  is faster and does not flicker: DLSS Balanced + Reverse-Z + HiZ + grass culling + water throttle).
+  - Reverse-Z (new, OFF by default, restart required): Bottled port. Depth targets kMAIN, kMAIN_COPY,
+    kDECAL_OCCLUSION, kPOST_ZPREPASS_COPY, kPOST_WATER_COPY converted to D32_FLOAT_S8X24 (all or nothing), world
+    projection reversed, 3 engine detours + 17 D3D11 context hooks (installed only when on). Replicas compile with
+    REVERSE_Z; vanilla ImageSpace / engine compute / LiteShaders passes read a forward `1 - depth` mirror and an
+    un-reversed PerFrame. Fixes distant LOD z-fighting. Not ported: near-plane override, viewport bias.
+  - Grass Optimizations (new, on): Bottled port. Grass groups gathered into buckets, compute-culled per instance
+    (frustum, distance, projected size, Hi-Z occlusion) and drawn with one indirect draw per grass type. ER wind,
+    ER AO / contact shadows, LLF and the rig stay on instanced grass (patch 67). Falls back to vanilla grass on any
+    hook mismatch, failure, or RunGrass compile failure. Not ported: mesh LOD, complex probe, PBR grass, collision.
+  - HiZ Occlusion Culling (new, on, needs shader replacement): Bottled port. Full-mip Hi-Z from the z-prepass copy,
+    per-object GPU test, culled after 30 consecutive occluded frames (bias 0.035, motion margin 8 = user's Bottled
+    values). Never culls the player, first person, reflections, shadows, terrain, LOD.
+  - Throttle water reflection cubemap (new core setting, on): Bottled logic in the existing RenderCubemap hook.
+  - Review fixes: HiZ clears raw-pointer lists every frame (stale geometry after cell unload) and releases
+    references/flags when failed; Feature::FailedFrameBoundary (failed features undo patches); grass draw-loop patch
+    reverted on failure and kept off after a RunGrass compile failure; grass Hi-Z / projection sized from the depth
+    target, not the swap chain; Reverse-Z viewport hooks pass through while inactive, no raw-pointer DSV cache for
+    unknown views, post-pass PerFrame fallback standardized; hidden sky permutations logged.
+  - ShaderCache::CompileFailures(type). compile_test 3411 cases.
+
+0.6.0 (2026-12-01) - Light Limit Fix, ER light rig, ER AO + contact shadows, ER volumetric fog
+  Author: Claude Code (claude-opus-5-5) with two parallel subagents and two review subagents, for tavvfiq. Parent: 0.5.2.
+  - Light Limit Fix (new, on): CS port, forward. Point lights culled into screen clusters (PS t35-t37, b3 strict
+    lights, b6 offset 176), so replaced Lighting/Effect/Water/Grass/Particle see every light in range instead of
+    vanilla's 4-8 per object. Inverse Square Lighting included (LIGH flags 1<<14/1<<15, CreatePointLight +
+    BSLight::GetLuminance detours). Unlocks iMagicLightMaxCount. Not ported: CS particle lights (user: ER way
+    instead), light attach gate, local shadow cache (-> Shadow Limit Fix), LLF contact shadows, light editor.
+  - ER light rig + ER BRDF (new, on): GGX + Hammon height-correlated Smith + Schlick, light-size-widened roughness,
+    wrap diffuse + transmission for skin/cloth/foliage; opposite light (off in interiors: the interior sun is fake)
+    and two hemisphere fills, each with toggle/colour/strength/AO weight. True PBR base + coat layers included;
+    glints and thin-surface PBR keep the CS formula. Patch 60.
+  - ER particle lighting (CS particle lights skipped by choice): lit effects/weather particles take the rig and
+    forward scattering (patch 62); weather particles take all nearby LLF lights (patch 64); with ER fog on, smoke
+    and dust take light from the fog volume (t43).
+  - ER AO + ER contact shadows (new, on): half-res 8-pair AO, temporal, edge-aware upsample; short sun ray-march.
+    Applied through the rig weights (key shadow/AO, rig lights, ambient, reflections), grass included (t44, patch
+    61). CS SSGI and CS contact shadows stand down while the ER versions run. Vanilla SAO save/restore shared.
+  - ER volumetric fog (integrated, off by default): froxel in-scatter with sun cascades (shadow capture), opposite
+    and ambient light, temporal. Composited into kMAIN after opaque + decals (RenderWorld -> BlendedDecals site,
+    shared with SSGI's hook), before water/alpha/effects; effects, weather particles and alpha Lighting geometry
+    apply ER fog at their own depth from this frame's volume (PS t42 volume, t43 light) instead of vanilla fog
+    (patches 63/65). Vanilla fog stays whenever the ER fog did not run. Open: water keeps vanilla fog; turn
+    ER Atmosphere off by hand.
+  - b13 LiteParams 256 -> 512 bytes. tools/locked.py: project lock for parallel builds/syncs.
+  - ER review fixes (patch 65 + sources): rig fills reshape vanilla ambient (energy kept, Skylighting / vertex / ER
+    AO apply) instead of adding on top; white 1x1 t44 fallback (no black flash on AO failure/resize); particle
+    phase capped 0.6; zero sun direction falls back to vanilla; interior particles take no fog light; AO skips
+    off-screen pairs; fog settings sanitized (NaN/range) and history reset on near/far change.
+  - LLF review fixes: b6 cluster size written in Prepass; b3 bound from device setup (UI 3D scenes); ISL linear
+    lights skip sRGB->linear in LinearLighting::LightColor.
+
+0.5.2 (2026-12-01) - Utility shaders replaced by default
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.5.1.
+  - Utility (shadow maps / shadow mask / depth) is now ticked by default. User: white PBR armour in The Last
+    Prophet went away with Utility ticked. Settings migration: classesVersion 3; a Settings.json saved before
+    (Utility saved as false, the old default) gets the new default once; later choices are kept.
+  - Startup log line takes the version from the xmake-generated plugin info (0.5.1 logged "0.5.0" from a
+    hardcoded string in main.cpp).
+
+0.5.1 (2026-12-01) - DLL renamed to CommunityShaders.dll
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.5.0.
+  - SKSE/Plugins/CommunityShaders.dll replaces LiteShaders.dll: PGLite disables itself unless a module of that name
+    is loaded. The SKSE plugin name stays LiteShaders: log (SKSE\LiteShaders.log), Settings.json and shader cache
+    paths are unchanged.
+  - The "Community Shaders is loaded" guard now ignores this DLL itself; an old LiteShaders.dll left beside it
+    disables itself and is reported (warning).
+  - Build step deletes the old LiteShaders.dll/.pdb from dist/.
+  - Other mods in The Last Prophet that now take their CS path: Better Deformation (stops patching vanilla skinned
+    shaders, expects DQS from its own Shaders/Common/Skinned.hlsli), RELight (ISL check), Faster Shadows, Faster
+    Objects (read CS settings files; absent here). See STATE known gaps.
+
+0.5.0 (2026-12-01) - True PBR
+  Author: Claude Code (claude-opus-5-5) with a review subagent, for tavvfiq. Parent: 0.4.2.
+  - True PBR (new, on): CS TruePBR port. PBR meshes (NIF kMenuScreen convention), decals, material objects
+    (Data\PBRMaterialObjects) and landscape quads using PBR texture sets (Data\PBRTextureSets) render with the
+    replica TRUE_PBR Lighting shader. Fixes modlists built for CS True PBR (white-splotched armour, flat roads).
+  - Core: LiteShaders-owned BSGraphics pixel-shader objects for PBR permutations (ShaderCache::GetPSObject,
+    DECISIONS 31); BeginTechnique binds the matching vanilla technique, then swaps the pixel object.
+  - b6 truePBRSettings (offset 1792, CS defaults) written every frame; glint noise (t20) generated once.
+  - tools/patches/50-truepbr-forward.patch; compile_test: 32 TRUE_PBR cases (+GLINT/LANDSCAPE/LOD_LAND_BLEND, with
+    every feature define, LL on/off) and the truePBRSettings offset check.
+  - Not ported: PBR grass, local-map PBR, editors (DECISIONS 33).
+  - Review fixes: PBR landscape built/drawn only when PBR renders (no stale-texture terrain), Specular retry for
+    missing vanilla base permutations, no AmbientSpecular/Aniso bit games on vanilla fallback draws, LOD objects take
+    the PBR material path, editor-ID strings never reassigned.
+
+0.4.2 (2026-12-01) - auto exposure no longer lifts fog into a veil
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.4.1.
+  - ER Tonemap: the remaining white fog veil was auto exposure (user: auto exposure off = vanilla-looking fog).
+    Full auto pushed foggy / dim frames up ~+1.5 EV. New settings: Auto exposure strength (default 0.5),
+    Max brightening (default +0.5 EV), Max darkening (default 2 EV); debug view 3 shows the resulting EV.
+
+0.4.1 (2026-12-01) - SSGI log spam fix
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.4.0.
+  - ScreenSpaceGI: the decal hook also fires once per frame outside the main world; that set the status line
+    every frame and wrote two debug lines per frame (1.5 MB log in ~3 min). It is now ignored silently.
+  - 0.4.0 in game (log): ImageSpace ISSAOCompositeFog and ISSAOCompositeSAOFog replicas verified and active
+    (10 constants + 1 input); contact shadows "running" outdoors; cubemap InReflection hook installed.
+
+0.4.0 (2026-12-01) - Linear Lighting fog fix, contact shadows
+  Author: Claude Code (claude-opus-5-5) with a review subagent, for tavvfiq. Parent: 0.3.1.
+  - Fog under Linear Lighting: the vanilla SSAO composite (ISSAOComposite) added the raw sRGB fog colour to the
+    linear scene (white veil). New src/ImageSpaceShaders.*: the CS replica pixel shader for that ImageSpace shader
+    only, Linear Lighting only, verified at first use against the vanilla constant table and VS output signature
+    (log: "[ImageSpace] ... replica pixel shader active" or "... rejected (reason); vanilla kept").
+  - ImageSpace class on by default (settings classesVersion 2 ignores the old saved "off"); menu tooltip lists
+    what it replaces.
+  - Contact Shadows (new, off by default): CS ScreenSpaceShadows port (Bend Studio screen-space shadows + denoise)
+    computed before the opaque pass, applied in the forward Lighting PS by tools/patches/40-sss-forward.patch.
+    Exteriors only. Menu status line + debug log name why it idles.
+  - ExtraFlags InReflection now set around cubemap renders (CS BSCubeMapCamera hook): replica reflection branches.
+  - Review fixes: contact-shadow setup failure disables the feature (was: no sun outdoors), t45 unbound before
+    its texture is released on resize, camera near/far read at dispatch, ImageSpace verdict re-checked when the
+    engine binds a different vanilla VS/PS.
+  - compile_test: ISSAOComposite (APPLY_SAO/APPLY_FOG + ENABLE_LL), contact-shadow Lighting/RunGrass/DistantTree
+    sets, RaymarchCS/DenoiseCS.
+
+0.3.1 (2026-12-01) - SSGI status fix
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.3.0.
+  - ScreenSpaceGI: the red "Compute shaders failed to compile" text showed before any compile was attempted
+    (shadersOk starts false, compile is lazy on the first run). Now shown only after a real failed compile.
+  - ScreenSpaceGI: menu "Status:" line + debug log on change, naming why the pass is idle (no main world,
+    prepass did not run, menu/map, missing kMAIN/depth/motion SRV, compile failure) or "running".
+
+0.3.0 (2026-11-30) - Linear Lighting, Skylighting, IBL, Screen-Space GI + AO
+  Author: Claude Code (claude-opus-5-5) with implementation/review subagents, for tavvfiq. Parent: 0.2.2.
+  Linear Lighting (on by default; active only with every scene class replaced + ER Tonemap enabled)
+  - src/Features/LinearLighting.*: CS port. ENABLE_LL define, b6 LinearLightingSettings (x pi light scale),
+    6 byte-verified Unmap upload sites rewriting linear(colour) * scalar for replica draws only, DALC colour
+    detour, UI3DSceneManager RenderToUI detour, SetupGeometry wrappers (BaseTextureIsWorking, SourceAlphaBlend,
+    ProjectedTextureIsSRGB). Switch clears shader cache, reflections cubemap, exposure history.
+  - SharedData: b6 now dynamic (SetFeatureData); DirLightColor x ImageSpace sunlightScale (CS parity).
+  - ER Tonemap: source gamma 1 under LL; menu / RenderToUI passthrough (PASS_COPY). ER colour pickers linearised.
+  Skylighting + IBL (off by default; forward ports, see DECISIONS 14-17)
+  - src/Features/Skylighting.cpp: probe volume, precipitation-occlusion height map, 4 CS hooks, pool-growth guard;
+    shadow-cascade visibility not ported (patch 21 + 22 skip it, also in the probe update CS).
+  - src/Features/IBL.cpp: sky SH from the reflections cubemap, DALC mode 2, patch 20 removes the DynamicCubemaps gate.
+  - Framework: Feature::InstallHooks / Prepass / FrameBoundary / ResetHistory / UsesPrepass / Fail (runtime failure
+    schedules a shader-cache clear), RenderWorld_Start call site; feature hooks install only when both world-pass
+    hooks verified.
+  Screen-Space GI + AO (off by default; DECISIONS 18-21, 25)
+  - src/Features/ScreenSpaceGI.cpp + Shaders/LiteShaders/SSGI: CS pre-NRD SSGI, run after opaque+decals, applied
+    next frame in Lighting/RunGrass (patch 30) with previous-camera reprojection + depth reject; normals from depth;
+    vanilla SAO off only while SSGI produced the frame; history reset on skipped frames / loading.
+  Reviews: three independent hostile reviews (LL, Skylighting/IBL, SSGI); all crash/visual findings fixed except the
+  ones recorded in DECISIONS 24-25 / STATE known gaps.
+  - tools: compile_test now compiles every set with and without ENABLE_LL + feature defines + compute shaders (724).
+
+0.2.2 (2026-11-30) - close the small known gaps
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.2.1 (user tested in game).
+  - ER Tonemap metering: 4x4 bilinear taps per 256^2 metering texel (was 4), covering the full footprint at
+    1440p/4K, so exposure no longer shimmers as small highlights alias in and out.
+  - ER grass wind: gust field anchored on absolute world XY (World * instance + CameraPosAdjust) instead of
+    cell-local position, removing the seams at grass cell borders. Patch 10-er-materials regenerated; sync
+    round-trip byte-identical.
+  - PS t17 per-draw rebind: closed without code. fxc reflection over all 202 permutations shows only Sky reads
+    t17, and only for sun/moon draws, which already get kMAIN depth bound per draw (BindSunGlareVS). CS binds
+    t17 once per frame too.
+  - Light-shaft sampling reviewed: mask is an exact 2x2 box at half res, blur 12 x 3 passes ~ 1728 effective
+    samples; no change.
+
+0.2.1 (2026-11-30) - fix black world lighting
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: 0.2.0 (first in-game run: lit surfaces near black).
+  - Cause: b6 FeatureData was all zeros, but CS uploads non-zero "feature not loaded" values. The replica
+    shaders multiply directional/point/ambient light (and glow, effect, particle, fire) by the Linear Lighting
+    multipliers and LOD color by LOD Blending brightness, so zeros made every lit surface black.
+  - src/SharedData.cpp: b6 is now built from CS's neutral values (LinearLighting::GetCommonBufferData when not
+    loaded, LODBlending::Settings defaults, PostProcessing::GetCommonBufferData). ENB stays zero, as in CS.
+  - fxc reflection over all 202 permutations: only those three structs plus enbSettings are read.
+  - tools/compile_test.py: fails if a CS sync moves the b6 offsets src/SharedData.cpp writes.
+
+0.2.0 (2026-11-30) - all forward shader classes + Elden Ring concept features
+- Packaged: releases/0.2.0/LiteShaders-0.2.0.zip (+ -symbols.zip) via tools/package_release.py.
+  Author: Claude Code (claude-opus-5-5) with subagents, for tavvfiq. Parent: 0.1.0 (built, never snapshotted or run).
+  Shader replacement
+  - src/ShaderDefines.*: CS define builders + lookup stripping for Grass (AE 1.7.99+ only), Sky, Water,
+    BloodSplatter, Effect, Particle, DistantTree, Utility (off by default). ImageSpace not supported (see DECISIONS).
+  - VS and PS are replaced together or not at all (replica VS output layout differs from vanilla).
+  - Water Wading kept as a runtime pixel bit; Lighting AdditiveLighting flag via BSLightingShader::SetupGeometry;
+    InWorld flag via Main::RenderWorld / RenderFirstPersonView (SE/AE/AE1.7.99 offsets);
+    Sky sun-glare VS b4/b5/t17 via BSSkyShader::SetupGeometry.
+  Framework
+  - Post passes get PS/CS b4-b6, a main-camera PerFrame snapshot at b12 (Map/Unmap hooks, like CS), depth t17.
+  - b13 LiteShaders params buffer for features that tune replica shaders.
+  - Replica edits kept as tools/patches/*.patch, re-applied by sync_cs_shaders.py (tools/make_patch.py).
+  - Review fixes: tonemap-owner RT state, CS-loaded guard, detour-result gating, feature exceptions contained,
+    swap-chain filter, CS sampler backup, CopySubresourceRegion, menu DisplaySize, compile pool shutdown, log init guard.
+  Features
+  - ERLightShafts: sky mask + iterative radial blur toward the sun + additive composite.
+  - ERAtmosphere: height fog / aerial perspective with HG sun lobe, separate interior density.
+  - ERTonemap: optional 3D LUT grade (Identity16.dds shipped; tools/make_identity_lut.py).
+  - ERMaterials: skin (wrap scatter, dual GGX lobes, sheen), foliage translucency, grass gust wind, optional GGX spec.
+  Second review fixes: BSLightingShader::SetupGeometry world-space patch (applied only while Lighting replacement
+    is active, bytes verified), set-shader thunks inert if device capture failed, SunDirection = real sun,
+    post chain skips main/loading menus and frames without a world pass, skipped effects no longer copy garbage,
+    Feature::Sanitize after load, cache key hashes every source file, ER spec excludes hair/eye, sun/moon flags +
+    depth binding, cached PS lookup, shader replacement limited to AE 1.7.99+.
+  Validation: compile_test 202/202; clean rebuild 0 warnings. Runtime: untested.
+
+0.1.0 (2026-11-30) - first build
+  Author: Claude Code (claude-opus-5-5), for tavvfiq. Parent: none (new project).
+  - SKSE plugin skeleton on CommonLibSSE-NG (../commonlibsse-xmake/CommonLibSSE-NG) built with xmake; SE 1.5.97 + AE 1.6.x, no VR.
+  - Hooks (sites from Community Shaders): Renderer InitD3D call, Present/ResizeBuffers detours, PollInputDevices call,
+    BSShader::BeginTechnique detour + its SetVertexShader/SetPixelShader calls, SetDirtyStates, Renderer::ResetState,
+    ISHDR tonemap call (+ SE second site). Call sites are checked for an E8 opcode before patching.
+  - Vanilla shader replacement for BSLightingShader from the Community Shaders replica HLSL (package/Shaders),
+    async compile on a worker pool, disk cache (Data\ShaderCache\LiteShaders), vanilla fallback while compiling.
+  - Framework GPU data for the replica HLSL: PS b4 permutation, b5 SharedData, b6 zeroed FeatureData, t17 depth.
+  - ImGui menu (End key) fed from engine input events; game input blocked while open.
+  - Feature registry, Settings.json, post-process chain and tonemap-owner slot at the ISHDR pass.
+  - Hot reload of Data\Shaders while the menu is open; "Recompile all" button.
+  - tools/sync_cs_shaders.py (CS HLSL sync) and tools/compile_test.py (offline fxc smoke test).

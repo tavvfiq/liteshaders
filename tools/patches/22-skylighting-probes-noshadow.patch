@@ -1,0 +1,18 @@
+diff --git a/Skylighting/UpdateProbesCS.hlsl b/Skylighting/UpdateProbesCS.hlsl
+index 02fc6be..bb773a0 100644
+--- a/Skylighting/UpdateProbesCS.hlsl
++++ b/Skylighting/UpdateProbesCS.hlsl
+@@ -97,6 +97,7 @@ static const float3 noise3D[32] = {
+ 		outAccumFramesArray[dtid] = 0;
+ 	}
+ 
++#if !defined(LS_SKYLIGHTING_NO_SHADOW_VIS)  // LiteShaders: no shadow-cascade inputs bound, skip the dead per-probe work
+ 	// Shadow cascade sampling with bitmask accumulation
+ 	float4 cellCentreCS = mul(FrameBuffer::CameraViewProj, float4(cellCentreMS, 1));
+ 	bool onScreen = false;
+@@ -165,4 +166,5 @@ static const float3 noise3D[32] = {
+ 		outShadowBitmask[dtid] = 0xFFFFFFFFu;
+ 		outShadowVisibility[dtid] = 1.0;
+ 	}
++#endif
+ }

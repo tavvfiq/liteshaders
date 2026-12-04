@@ -1,0 +1,92 @@
+diff --git a/Effect.hlsl b/Effect.hlsl
+index d24bb69..e2ddade 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -496,6 +496,10 @@ cbuffer PerGeometry : register(b2)
+ 
+ #	include "Common/ShadowSampling.hlsli"
+ 
++#	if defined(LS_ER_FOG)
++#		include "LiteShaders/ERFog/ERFogParticle.hlsli"
++#	endif
++
+ #	if defined(LIGHTING)
+ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPosition, inout float shadowVariance)
+ {
+@@ -567,6 +571,14 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
+ 	else
+ #		endif
+ 		color = dirColor + ambientColor;
++#		if defined(LS_ER_FOG)
++	// ER fog light volume: the light the medium carries here (sun shafts, cascade shadows), last frame's volume
++	[branch] if (inWorld && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
++	{
++		const float4 fogLight = LsERFog::Light(worldPosition);
++		color = lerp(color, fogLight.rgb, fogLight.w);
++	}
++#		endif
+ 
+ #		if defined(LIGHT_LIMIT_FIX)
+ 	if (!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld))
+@@ -1099,6 +1111,11 @@ PS_OUTPUT main(PS_INPUT input)
+ #	if !defined(MOTIONVECTORS_NORMALS)
+ 		float fogFactor = input.FogParam.w;
+ 		float3 fogColor = input.FogParam.xyz;
++#		if defined(LS_ER_FOG)
++		// ER Volumetric Fog composites the main view's fog after the world (no second, vanilla layer here)
++		if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
++			fogFactor *= 1.0 - saturate(LiteParams::ERFogVanilla.x);
++#		endif
+ #		if defined(IBL)
+ 	if (SharedData::iblSettings.EnableIBL) {
+ 		fogColor = ImageBasedLighting::GetFogIBLColor(fogColor, input.WorldPosition.xyz);
+diff --git a/ISSAOComposite.hlsl b/ISSAOComposite.hlsl
+index afeccf7..102552f 100644
+--- a/ISSAOComposite.hlsl
++++ b/ISSAOComposite.hlsl
+@@ -2,6 +2,7 @@
+ #include "Common/DummyVSTexCoord.hlsl"
+ #include "Common/FrameBuffer.hlsli"
+ #include "Common/SharedData.hlsli"
++#include "LiteShaders/LiteParams.hlsli"  // b13: ER Volumetric Fog replaces this fog (ERFogVanilla.x)
+ 
+ typedef VS_OUTPUT PS_INPUT;
+ 
+@@ -184,6 +185,7 @@ PS_OUTPUT main(PS_INPUT input)
+ 		float fogDistanceFactor = (2 * CameraNearFar.x * CameraNearFar.y) / ((CameraNearFar.y + CameraNearFar.x) - (2 * (1.01 * depth - 0.01) - 1) * (CameraNearFar.y - CameraNearFar.x));
+ 		float fogFactor = min(FogParam.w, pow(saturate(fogDistanceFactor * FogParam.y - FogParam.x), FogParam.z));
+ 		float3 fogColor = lerp(ColorManagement::SRGBToWorking(FogNearColor.xyz), ColorManagement::SRGBToWorking(FogFarColor.xyz), fogFactor);
++		fogFactor *= 1.0 - saturate(LiteParams::ERFogVanilla.x);  // LiteShaders: ER Volumetric Fog composites the fog instead
+ #		if defined(IBL)
+ 		if (SharedData::iblSettings.EnableIBL) {
+ 			float2 fogUV = input.TexCoord.xy;
+diff --git a/Particle.hlsl b/Particle.hlsl
+index 237462a..a58855c 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -259,6 +259,10 @@ struct PS_OUTPUT
+ #		include "LightLimitFix/LightLimitFix.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_FOG)
++#		include "LiteShaders/ERFog/ERFogParticle.hlsli"
++#	endif
++
+ #	if defined(LS_ER_RIG)
+ #		include "LiteShaders/ERLightRig.hlsli"
+ #	endif
+@@ -591,6 +595,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		propertyColor += dirLightColor;
+ 		propertyColor += ambientColor;
+ 	}
++#	if defined(LS_ER_FOG)
++	// ER fog light volume: the light the medium carries here (sun shafts, cascade shadows), last frame's volume
++	[branch] if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
++	{
++		const float4 fogLight = LsERFog::Light(positionWS.xyz);
++		propertyColor = lerp(propertyColor, fogLight.rgb, fogLight.w);
++	}
++#	endif
+ 
+ #	if defined(LIGHT_LIMIT_FIX)
+ 	uint lightOffset, lightCount;
