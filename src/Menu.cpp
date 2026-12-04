@@ -212,7 +212,7 @@ namespace
 		                       ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 		if (ImGui::Begin("##LiteShadersCompile", nullptr, flags)) {
 			if (b.active)
-				ImGui::Text("LiteShaders: compiling shaders %zu / %zu  (vanilla look until done)", done, b.total);
+				ImGui::Text("LiteShaders: compiling shaders %zu / %zu", done, b.total);
 			else
 				ImGui::Text("LiteShaders: %zu shaders ready", b.total);
 			const auto fraction = b.total ? static_cast<float>(done) / static_cast<float>(b.total) : 1.0f;
