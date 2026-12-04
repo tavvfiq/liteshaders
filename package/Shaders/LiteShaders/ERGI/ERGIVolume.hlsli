@@ -57,19 +57,41 @@ namespace LsERGI
 	}
 
 	// ---- read ----
-	// Diffuse irradiance (linear RGB) at camera-relative a_posMS with unit normal a_n: sampled half a cell along the normal
-	// (against self-lighting and leaks, ER SafeVoxelJacobian idea), trilinear with a wrap sampler, edge-faded.
-	float3 SampleGI(Texture3D<float4> a_r, Texture3D<float4> a_g, Texture3D<float4> a_b, SamplerState a_wrapLinear, float3 a_posMS,
-		float3 a_n, float3 a_eyeMod, float3 a_centreMS, float3 a_volumeSize, float a_cellSize)
+	// Diffuse irradiance (linear RGB) at camera-relative a_posMS with unit normal a_n. Manual trilinear with Load (no PS
+	// sampler slot is free in the replica classes; tools/test_er_gi_math.py trilinear_taps), sampled half a cell along the
+	// normal (ER SafeVoxelJacobian idea), each tap weighted by whether its cell centre lies in front of the surface (the
+	// tangent check Skylighting.hlsli uses against leaks through thin walls), edge-faded.
+	static const float MinTangentWeight = 0.03;
+
+	float3 SampleGI(Texture3D<float4> a_r, Texture3D<float4> a_g, Texture3D<float4> a_b, float3 a_posMS, float3 a_n, float3 a_eyeMod,
+		float3 a_centreMS, uint3 a_dims, float a_cellSize)
 	{
+		const float3 volumeSize = float3(a_dims) * a_cellSize;
 		const float3 p = a_posMS + a_n * (0.5 * a_cellSize);
-		const float fade = EdgeFade(p - a_centreMS, a_volumeSize, a_cellSize);
-		float3 gi = 0.0;
+		const float  fade = EdgeFade(p - a_centreMS, volumeSize, a_cellSize);
+		float3       gi = 0.0;
 		[branch] if (fade > 0.0)
 		{
-			const float3 uvw = VolumeUVW(p, a_eyeMod, a_volumeSize);
-			gi = fade * float3(EvalL1(a_r.SampleLevel(a_wrapLinear, uvw, 0), a_n), EvalL1(a_g.SampleLevel(a_wrapLinear, uvw, 0), a_n),
-							EvalL1(a_b.SampleLevel(a_wrapLinear, uvw, 0), a_n));
+			const float3 texel = VolumeUVW(p, a_eyeMod, volumeSize) * float3(a_dims) - 0.5;
+			const float3 base = floor(texel);
+			const float3 f = texel - base;
+			float4       shR = 0.0, shG = 0.0, shB = 0.0;
+			float        wSum = 0.0;
+			[unroll] for (uint i = 0; i < 8; i++)
+			{
+				const float3 o = float3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+				const float3 tw = lerp(1.0 - f, f, o);
+				// the tap cell's centre, camera-relative: the sample point moved by the texel offset
+				const float3 centreMS = p + (o - f) * a_cellSize;
+				const float  w = tw.x * tw.y * tw.z * (saturate(dot(normalize(centreMS - a_posMS), a_n)) + MinTangentWeight);
+				const int3   id = int3(fmod(base + o + float3(a_dims), float3(a_dims)));
+				shR += a_r.Load(int4(id, 0)) * w;
+				shG += a_g.Load(int4(id, 0)) * w;
+				shB += a_b.Load(int4(id, 0)) * w;
+				wSum += w;
+			}
+			const float inv = fade / max(wSum, 1e-4);
+			gi = float3(EvalL1(shR * inv, a_n), EvalL1(shG * inv, a_n), EvalL1(shB * inv, a_n));
 		}
 		return gi;
 	}

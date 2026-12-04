@@ -97,6 +97,9 @@ namespace SharedData
 	inline constexpr std::size_t kLinearLightingOffset = 944;
 	void SetFeatureData(std::size_t a_offset, const void* a_data, std::size_t a_size);
 	void SetLiteParams(const void* a_data, std::size_t a_size, std::size_t a_offset = 0);
+	// Upload b13 now if dirty: for a Prepass value the main world's draws need this frame, not next (ER GI eye offset).
+	// Draws already issued keep the old contents (dynamic buffer, map-discard).
+	void FlushLiteParams();
 	// the b13 buffer itself, for a LiteShaders compute pass that reads LiteParams (deferred composite: CS b13)
 	ID3D11Buffer* LiteCB();
 	// interior or a sky-less / fixed worldspace (the b5 InInterior rule; Bottled Util::IsInterior)
@@ -111,6 +114,15 @@ namespace SharedData
 	// contact shadow (LiteShaders/ERAO/ERAOApply.hlsli). Same lifetime rules as the SSGI views.
 	inline constexpr UINT kERAOSlot = 59;  // t38-t44 belong to Snow Cover (SnowCover.hlsli); t57-t59 are only used by PhysicalSky compute
 	void SetERAOView(ID3D11ShaderResourceView* a_view);
+
+	// ER GI Volume (ERGIVolume.cpp) for the replaced Lighting/RunGrass PS at t24-t29: static volume R, G, B then the
+	// moving-light volume R, G, B (LiteShaders/ERGI/ERGIVolume.hlsli). Free in every PS permutation of every replaced
+	// class (fxc binding-table audit, DECISIONS 76). Same lifetime rules as the ER AO view; the feature binds 1x1x1 zero
+	// textures whenever it has no result, so the slots never read an unbound view.
+	inline constexpr UINT kERGISlot = 24;
+	void SetERGIViews(const std::array<ID3D11ShaderResourceView*, 6>& a_views);
+	// LLF local shadow cache views as last set (t102 depth array, t103 light data), for compute passes that need them.
+	const std::array<ID3D11ShaderResourceView*, 2>& LLFLocalShadowViews();
 
 	// ER Volumetric Fog volumes for blended geometry drawn after the fog pass (LiteShaders/ERFog/ERFogParticle.hlsli):
 	// integrated (in-scatter, transmittance) at PS t57, injected light at PS t58. Same lifetime rules as the SSS view.

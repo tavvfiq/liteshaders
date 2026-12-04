@@ -34,10 +34,87 @@ def volume_uvw(p, eye_mod, size):
     return tuple(((pi + ei) / si) % 1.0 for pi, ei, si in zip(p, eye_mod, size))
 
 
+def trilinear_taps(uvw, dims):
+    """The 8 texels and weights of a manual trilinear read (no sampler slot is free in the replica PS): texel centres at
+    (i + 0.5) / dims, indices wrapped (toroidal volume)."""
+    base, frac_ = [], []
+    for u, d in zip(uvw, dims):
+        x = u * d - 0.5
+        b = math.floor(x)
+        base.append(b)
+        frac_.append(x - b)
+    taps = []
+    for i in (0, 1):
+        for j in (0, 1):
+            for k in (0, 1):
+                o = (i, j, k)
+                w = 1.0
+                for a in range(3):
+                    w *= frac_[a] if o[a] else 1.0 - frac_[a]
+                taps.append((tuple((base[a] + o[a]) % dims[a] for a in range(3)), w))
+    return taps
+
+
 def edge_fade(p_rel_centre, size, cell):
     """1 inside, 0 at the volume edge, linear over the last 4 cells (p relative to the volume centre)."""
     inside = min(si * 0.5 - abs(pi) for pi, si in zip(p_rel_centre, size))
     return min(1.0, max(0.0, inside / (4.0 * cell)))
+
+
+# ---- CPU state (mirror of src/Features/ERGIVolume.cpp) ----
+DEFAULTS = {
+    "strength": 1.0, "pointBounce": 0.35, "ambientShare": 0.5, "sunBounce": 1.0, "groundAlbedo": (0.25, 0.25, 0.25),
+    "ambientReplace": 0.0, "updateSlices": 8, "debugView": 0,
+}
+RANGES = {
+    "strength": (0.0, 4.0), "pointBounce": (0.0, 4.0), "ambientShare": (0.0, 1.0), "sunBounce": (0.0, 4.0),
+    "ambientReplace": (0.0, 1.0), "updateSlices": (1, 64), "debugView": (0, 4),
+}
+
+
+def origin_cell(eye, dims, cell):
+    """World cell index of the volume's min corner: the volume is centred on the eye's cell."""
+    return tuple(math.floor(e / cell) - d // 2 for e, d in zip(eye, dims))
+
+
+def exposed_count(old, new, dims):
+    """Cells inside the new volume that were outside the old one (recomputed this frame, no temporal blend)."""
+    overlap = 1
+    for o, n, d in zip(old, new, dims):
+        overlap *= max(0, min(o, n) + d - max(o, n))
+    return dims[0] * dims[1] * dims[2] - overlap
+
+
+def needs_clear(old, new, dims):
+    """A jump of more than half the volume on any axis is treated as a teleport: clear everything."""
+    return any(abs(n - o) > d // 2 for o, n, d in zip(old, new, dims))
+
+
+def sanitize(settings):
+    out = dict(DEFAULTS)
+    for k, v in settings.items():
+        if k not in DEFAULTS:
+            continue
+        if k == "groundAlbedo":
+            out[k] = tuple(min(1.0, max(0.0, c)) if math.isfinite(c) else d for c, d in zip(v, DEFAULTS[k]))
+            continue
+        if isinstance(v, float) and not math.isfinite(v):
+            continue  # NaN / inf: keep the default
+        lo, hi = RANGES[k]
+        out[k] = type(DEFAULTS[k])(min(hi, max(lo, v)))
+    return out
+
+
+def input_status(llf, sun):
+    """Input bits (1 point lights via LLF, 2 sun bounce) and the menu status."""
+    bits = (1 if llf else 0) | (2 if sun else 0)
+    if bits == 3:
+        return bits, "active"
+    if bits == 1:
+        return bits, "point lights only"
+    if bits == 2:
+        return bits, "sun only"
+    return bits, "inactive: no Light Limit Fix lights and no sun bounce input"
 
 
 # ---- tests ----
@@ -76,6 +153,59 @@ def test_edge_fade():
     assert edge_fade((0, 0, 0), size, cell) == 1.0
     assert edge_fade((2048, 0, 0), size, cell) == 0.0
     assert abs(edge_fade((0, 0, 1024 - 2 * cell), size, cell) - 0.5) < 1e-6
+
+
+def test_trilinear_taps():
+    dims = (128, 128, 64)
+    taps = trilinear_taps((0.5 / 128, 0.25, 0.999), dims)  # texel centre in x, between texels in y, at the wrap seam in z
+    assert len(taps) == 8
+    assert abs(sum(w for _, w in taps) - 1.0) < 1e-9
+    assert all(0 <= c[i] < dims[i] for c, _ in taps for i in range(3))  # wrapped into the texture
+    assert max(w for _, w in taps) <= 0.5 + 1e-9  # y sits exactly between two texels
+
+
+DIMS, CELL = (128, 128, 64), 32.0
+
+
+def test_toroidal_exposed_slab():
+    old = origin_cell((1000.0, -500.0, 300.0), DIMS, CELL)
+    new = (old[0] + 1, old[1], old[2])
+    assert exposed_count(old, new, DIMS) == 1 * 128 * 64
+    new_z = (old[0], old[1], old[2] - 1)
+    assert exposed_count(old, new_z, DIMS) == 128 * 128 * 1
+    assert exposed_count(old, old, DIMS) == 0
+    assert not needs_clear(old, new, DIMS)
+
+
+def test_teleport_clears():
+    old = origin_cell((0.0, 0.0, 0.0), DIMS, CELL)
+    assert needs_clear(old, (old[0] + 70, old[1], old[2]), DIMS)  # more than half the volume (64 cells)
+    assert not needs_clear(old, (old[0] + 64, old[1], old[2]), DIMS)
+
+
+def test_origin_centres_eye():
+    eye = (12345.6, -777.7, 4321.0)
+    o = origin_cell(eye, DIMS, CELL)
+    centre = tuple((oi + d / 2) * CELL for oi, d in zip(o, DIMS))
+    assert all(abs(c - e) <= CELL for c, e in zip(centre, eye)), (centre, eye)
+
+
+def test_sanitize():
+    s = sanitize({"strength": -1.0, "updateSlices": 0, "ambientShare": 2.0, "sunBounce": float("nan")})
+    assert s["strength"] == 0.0
+    assert s["updateSlices"] == 1
+    assert s["ambientShare"] == 1.0
+    assert s["sunBounce"] == DEFAULTS["sunBounce"]
+    assert sanitize({"updateSlices": 100})["updateSlices"] == 64
+    assert sanitize({}) == DEFAULTS
+
+
+def test_missing_inputs_bind_zero():
+    assert input_status(llf=True, sun=True) == (3, "active")
+    assert input_status(llf=True, sun=False) == (1, "point lights only")
+    assert input_status(llf=False, sun=True) == (2, "sun only")
+    assert input_status(llf=False, sun=False)[0] == 0
+    assert input_status(llf=False, sun=False)[1].startswith("inactive")
 
 
 def main():

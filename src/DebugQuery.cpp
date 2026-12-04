@@ -7,6 +7,7 @@
 #include "Config.h"
 #include "D3D.h"
 #include "Feature.h"
+#include "Features/ERGIVolume.h"
 #include "Features/ReverseZ.h"
 #include "PerfOverlay.h"
 #include "ShaderCache.h"
@@ -273,6 +274,7 @@ namespace DebugQuery
 				Out("  screenshot   (back buffer at present, UI included)");
 				Out("  rt/depth ... <point> xN   N consecutive frames (names _1.._N)");
 				Out("  llf [frames]   log the LLF light list and local shadow cache every frame");
+				Out("  gi   ER GI Volume status, inputs, volume origin, lights / rooms seen");
 				Out("  perf   perf overlay window: frame time and main-thread stage segments (overlay must be visible)");
 				Out("  prof [frames]   CPU time of LiteShaders' own code in the per-draw / per-object hooks");
 			} else if (cmd == "features") {
@@ -347,6 +349,9 @@ namespace DebugQuery
 			} else if (cmd == "llf") {
 				g_llfFrames = a.size() >= 2 ? std::clamp(std::atoi(a[1].c_str()), 1, 600) : 30;
 				Out(std::format("  logging LLF for the next {} frames", g_llfFrames));
+			} else if (cmd == "gi") {
+				for (auto& l : ERGIVolume::DebugLines())
+					Out(std::move(l));
 			} else if (cmd == "screenshot") {
 				Capture c{ "present", false, -1, "screenshot" };
 				if (a.size() >= 2 && a[1].starts_with('x'))

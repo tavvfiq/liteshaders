@@ -14,7 +14,8 @@
 //   352..367 deferred lights, phases 1-3 (src/Features/DeferredLights.cpp; written once per deferred frame); .w bits:
 //            1 contact shadows, 2 ER AO, 4 Include True PBR (pass variant LS_DL_PBR ready), 8 LS_ER_RIG (PBR lobe),
 //            16 shadowed lights (phase 3: LLF local-shadow-cache lights owned; no new bytes)
-//   368..511 free
+//   368..431 ER GI Volume (src/Features/ERGIVolume.cpp kParamsOffset; LiteShaders/ERGI/ERGIVolume.hlsli)
+//   432..511 free
 // Zero = feature off everywhere (the buffer starts zeroed, and stays so for a feature that never pushed).
 #ifndef LITESHADERS_PARAMS_HLSLI
 #define LITESHADERS_PARAMS_HLSLI
@@ -46,6 +47,10 @@ namespace LiteParams
 		float4 GrassLight2;  // x sun transmission strength, y transmission power, zw unused
 		float4 RigCharacter; // rgb colour x strength (scaled by the average ambient), w AO weight; skinned actors only
 		float4 DeferredLights; // x sun deferred, y point lights deferred, z debug view (0..6), w pass input bits (LiteShaders/ERDeferredLights.hlsli Input*)
+		float4 GIEyeMod;     // xyz eye position mod the static volume size (world units), w static cell size
+		float4 GIParams;     // x strength (0 = off this frame), y ambient replace, z debug view (0..4), w input bits (1 point lights, 2 sun)
+		float4 GIDynEyeMod;  // xyz eye position mod the moving-light volume size, w moving-light cell size
+		float4 GIMisc;       // x point bounce, y bounce ambient share, z sun bounce, w unused
 	};
 }
 

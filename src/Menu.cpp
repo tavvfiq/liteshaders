@@ -228,7 +228,7 @@ namespace
 	{
 		static constexpr std::pair<std::string_view, int> table[] = {
 			{ "Deferred", 0 }, { "DeferredLights", 0 }, { "LightLimitFix", 0 }, { "LinearLighting", 0 }, { "ReverseZ", 0 },
-			{ "ERLightRig", 1 }, { "IBL", 1 }, { "Skylighting", 1 }, { "ScreenSpaceGI", 1 }, { "ERAOShadows", 1 },
+			{ "ERLightRig", 1 }, { "IBL", 1 }, { "Skylighting", 1 }, { "ScreenSpaceGI", 1 }, { "ERAOShadows", 1 }, { "ERGIVolume", 1 },
 			{ "SubsurfaceScattering", 1 }, { "DynamicCubemaps", 1 }, { "ERReflections", 1 }, { "SkySync", 1 },
 			{ "TruePBR", 2 }, { "ERMaterials", 2 }, { "ERDetailMaps", 2 }, { "ExtendedMaterials", 2 }, { "WetnessEffects", 2 },
 			{ "SnowCover", 2 }, { "WaterEffects", 2 },

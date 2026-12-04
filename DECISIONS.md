@@ -354,3 +354,11 @@
     contact shadows on distant trees (ER contact shadows cover Lighting + RunGrass only); they were already off
     whenever ER contact shadows ran. SSGI stays: it is the only indirect-light (bounce) source, it hosts the
     BlendedDecals call site Terrain Blending uses, and the user asked about an ER-style GI before deciding.
+76. **ER GI Volume PS binding: t24-t29, Load-based trilinear, no sampler (0.28.0, branch er-gi-volume).** Audit: fxc
+    `/Fc` binding tables over every compile_test PS permutation (Lighting + RunGrass 993, Sky / Water / BloodSplatter /
+    Effect / Particle / DistantTree / Utility 429). t24-t29 are unused in all of them (only PhysicalSky / deferred
+    composite compute shaders use them, another stage). All 16 PS sampler slots are taken in the Lighting / RunGrass
+    union, so `LsERGI::SampleGI` reads 8 texels with `Load` and weights them itself (tools/test_er_gi_math.py
+    `trilinear_taps`), the way Skylighting reads its probe array. Off / failed / no input: a 1x1x1 zero texture sits in
+    all six slots. b13 368..431 holds the GI parameters; the feature uploads b13 right after its Prepass
+    (`SharedData::FlushLiteParams`) because the eye offset must match this frame's camera, not last frame's.

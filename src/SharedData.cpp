@@ -26,6 +26,7 @@ namespace
 	// PS t46-t49 SSGI views (SetSSGIViews); the feature owns them and clears them before releasing
 	std::array<ID3D11ShaderResourceView*, 4> g_ssgiViews{};
 	ID3D11ShaderResourceView*                g_eraoView = nullptr;  // PS t59 (SetERAOView)
+	std::array<ID3D11ShaderResourceView*, 6> g_ergiViews{};         // PS t24-t29 (SetERGIViews)
 	std::array<ID3D11ShaderResourceView*, 2> g_erfogViews{};  // PS t57 integrated, t58 injected (SetERFogViews)
 	std::array<ID3D11ShaderResourceView*, 7> g_snowViews{};   // PS t38-t44 (SetSnowCoverViews)
 	ID3D11ShaderResourceView*                g_causticsView = nullptr;  // PS t65 (SetWaterCausticsView)
@@ -338,6 +339,7 @@ namespace SharedData
 		D3D::context->PSSetShaderResources(17, 1, &depth);
 		D3D::context->PSSetShaderResources(kSSGISlot, static_cast<UINT>(g_ssgiViews.size()), g_ssgiViews.data());
 		D3D::context->PSSetShaderResources(kERAOSlot, 1, &g_eraoView);
+		D3D::context->PSSetShaderResources(kERGISlot, static_cast<UINT>(g_ergiViews.size()), g_ergiViews.data());
 		D3D::context->PSSetShaderResources(kERFogSlot, 2, g_erfogViews.data());
 		D3D::context->PSSetShaderResources(kSnowCoverSlot, static_cast<UINT>(g_snowViews.size()), g_snowViews.data());
 		D3D::context->PSSetShaderResources(kLLFSlot, static_cast<UINT>(g_llfViews.size()), g_llfViews.data());
@@ -383,6 +385,15 @@ namespace SharedData
 		if (D3D::context)
 			D3D::context->PSSetShaderResources(kERFogSlot, 2, g_erfogViews.data());
 	}
+
+	void SetERGIViews(const std::array<ID3D11ShaderResourceView*, 6>& a_views)
+	{
+		g_ergiViews = a_views;
+		if (D3D::context)
+			D3D::context->PSSetShaderResources(kERGISlot, static_cast<UINT>(g_ergiViews.size()), g_ergiViews.data());
+	}
+
+	const std::array<ID3D11ShaderResourceView*, 2>& LLFLocalShadowViews() { return g_llfShadowViews; }
 
 	void SetERAOView(ID3D11ShaderResourceView* a_view)
 	{
@@ -493,6 +504,14 @@ namespace SharedData
 	}
 
 	ID3D11Buffer* LiteCB() { return g_liteCB.Get(); }
+
+	void FlushLiteParams()
+	{
+		if (g_liteDirty && g_liteCB && D3D::context) {
+			g_liteDirty = false;
+			Upload(g_liteCB.Get(), g_liteMirror);
+		}
+	}
 	bool          InInterior() { return IsInterior(); }
 
 	void SetLiteParams(const void* a_data, std::size_t a_size, std::size_t a_offset)
