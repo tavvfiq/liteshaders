@@ -10,6 +10,9 @@
 
 #include "D3D.h"
 #include "Feature.h"
+#include "PerfOverlay.h"
+#include "PostProcess.h"
+#include "ShaderCompiler.h"
 #include "SharedData.h"
 
 #include <imgui.h>
@@ -107,59 +110,107 @@ namespace
 		return v;
 	}
 
-	// GPU time of the feature's passes: timestamp pairs in a ring, read 3 frames later without stalling.
-	struct GpuTimer
+	// ---- injection inputs (LiteShaders/ERGI/ERGIInjectCS.hlsl; same layouts) ----
+	constexpr std::uint32_t kMaxStaticLights = 256;
+	constexpr std::uint32_t kFlagLightning = 1u << 5;  // LightLimitFix/Common.hlsli LightFlags
+	constexpr std::uint32_t kFlagDisabled = 1u << 9;
+
+	struct GPULight
 	{
-		struct Slot
-		{
-			ComPtr<ID3D11Query> disjoint, begin, end;
-			bool                pending = false;
-		};
-		std::array<Slot, 4> ring;
-		std::size_t         cur = 0;
-		float               ms = 0.0f;
-
-		void Begin()
-		{
-			auto& s = ring[cur];
-			if (!s.disjoint) {
-				D3D11_QUERY_DESC d{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
-				D3D::device->CreateQuery(&d, &s.disjoint);
-				d.Query = D3D11_QUERY_TIMESTAMP;
-				D3D::device->CreateQuery(&d, &s.begin);
-				D3D::device->CreateQuery(&d, &s.end);
-			}
-			if (s.disjoint && s.begin && s.end) {
-				D3D::context->Begin(s.disjoint.Get());
-				D3D::context->End(s.begin.Get());
-			}
-		}
-
-		void End()
-		{
-			auto& s = ring[cur];
-			if (!s.disjoint || !s.begin || !s.end)
-				return;
-			D3D::context->End(s.end.Get());
-			D3D::context->End(s.disjoint.Get());
-			s.pending = true;
-			cur = (cur + 1) % ring.size();
-			Read(ring[cur]);  // the oldest slot, about to be reused
-		}
-
-		void Read(Slot& a_s)
-		{
-			if (!a_s.pending)
-				return;
-			a_s.pending = false;
-			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
-			UINT64                              t0 = 0, t1 = 0;
-			constexpr UINT                      flags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
-			if (D3D::context->GetData(a_s.disjoint.Get(), &dj, sizeof(dj), flags) == S_OK && !dj.Disjoint && dj.Frequency &&
-				D3D::context->GetData(a_s.begin.Get(), &t0, sizeof(t0), flags) == S_OK && D3D::context->GetData(a_s.end.Get(), &t1, sizeof(t1), flags) == S_OK)
-				ms = static_cast<float>(static_cast<double>(t1 - t0) * 1000.0 / static_cast<double>(dj.Frequency));
-		}
+		float         position[3];  // relative to the volume's min corner
+		float         radius;
+		float         color[3];
+		float         fade;
+		std::uint32_t flags;
+		std::uint32_t rooms[4];
+		std::int32_t  localShadowIndex;
+		float         pad[2];
 	};
+	static_assert(sizeof(GPULight) == 64);
+
+	struct GPURoom
+	{
+		float         centre[3];  // relative to the volume's min corner
+		std::uint32_t index;
+		float         halfExtents[3];
+		float         pad0;
+		float         axes[3][4];  // box axes in world space, xyz + pad
+	};
+	static_assert(sizeof(GPURoom) == 80);
+
+	struct alignas(16) InjectCB
+	{
+		std::int32_t  origin[4];     // xyz min corner world cell, w frame
+		std::int32_t  oldOrigin[4];  // xyz last frame's min corner, w 1 = cleared
+		float         params[4];     // point bounce, ambient share, cell size, update slices
+		std::uint32_t counts[4];     // lights, rooms, rooms verified, local shadow cache bound
+		float         cornerWS[4];   // min corner world position (GetLocalShadow eye)
+	};
+	static_assert(sizeof(InjectCB) == 80);
+
+	// tools/test_er_gi_rooms.py select_static_lights: not disabled / lightning / moving, fade > 0, sphere touching the
+	// volume box; brightest (luminance(color x fade) x radius^2) first, at most 256. Returns the number dropped.
+	std::size_t SelectStaticLights(std::span<const LLFGI::GILight> a_lights, const double a_min[3], const double a_max[3], std::vector<const LLFGI::GILight*>& a_out)
+	{
+		constexpr std::uint32_t skip = kFlagDisabled | kFlagLightning | LLFGI::kLightFlagGIDynamic;
+		a_out.clear();
+		for (const auto& l : a_lights) {
+			if ((l.flags & skip) || !(l.fade > 0.0f))
+				continue;
+			double d2 = 0.0;
+			for (int i = 0; i < 3; ++i) {
+				const double e = std::max({ a_min[i] - l.position[i], 0.0, l.position[i] - a_max[i] });
+				d2 += e * e;
+			}
+			if (d2 < static_cast<double>(l.radius) * l.radius)
+				a_out.push_back(&l);
+		}
+		auto weight = [](const LLFGI::GILight* a_l) {
+			return (0.2126f * a_l->color[0] + 0.7152f * a_l->color[1] + 0.0722f * a_l->color[2]) * a_l->fade * a_l->radius * a_l->radius;
+		};
+		std::ranges::stable_sort(a_out, std::greater{}, weight);
+		const std::size_t dropped = a_out.size() > kMaxStaticLights ? a_out.size() - kMaxStaticLights : 0;
+		a_out.resize(a_out.size() - dropped);
+		return dropped;
+	}
+
+	struct DynamicStructured
+	{
+		ComPtr<ID3D11Buffer>             buffer;
+		ComPtr<ID3D11ShaderResourceView> srv;
+	};
+
+	DynamicStructured MakeDynamicStructured(UINT a_stride, UINT a_count)
+	{
+		DynamicStructured b;
+		const D3D11_BUFFER_DESC desc{ a_stride * a_count, D3D11_USAGE_DYNAMIC, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_WRITE,
+			D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_stride };
+		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+		srv.Format = DXGI_FORMAT_UNKNOWN;
+		srv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+		srv.Buffer.NumElements = a_count;
+		if (FAILED(D3D::device->CreateBuffer(&desc, nullptr, &b.buffer)) || FAILED(D3D::device->CreateShaderResourceView(b.buffer.Get(), &srv, &b.srv)))
+			throw std::runtime_error(std::format("ER GI structured buffer ({} x {} B) creation failed", a_count, a_stride));
+		return b;
+	}
+
+	template <class T>
+	void Upload(const DynamicStructured& a_b, const std::vector<T>& a_data)
+	{
+		D3D11_MAPPED_SUBRESOURCE mapped{};
+		if (!a_data.empty() && SUCCEEDED(D3D::context->Map(a_b.buffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+			std::memcpy(mapped.pData, a_data.data(), sizeof(T) * a_data.size());
+			D3D::context->Unmap(a_b.buffer.Get(), 0);
+		}
+	}
+
+	// the inject pass reads back its own texels (temporal blend): typed UAV loads of RGBA16F are optional in D3D11
+	bool TypedLoadSupported()
+	{
+		D3D11_FEATURE_DATA_FORMAT_SUPPORT2 s2{ DXGI_FORMAT_R16G16B16A16_FLOAT, 0 };
+		return SUCCEEDED(D3D::device->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &s2, sizeof(s2))) &&
+		       (s2.OutFormatSupport2 & D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD);
+	}
 
 	bool MenuOpen(std::string_view a_name)
 	{
@@ -249,7 +300,7 @@ public:
 		ImGui::Text("Lights seen: %zu   rooms: %zu (%s)%s", LLFGI::Lights().size(), LLFGI::Rooms().size(),
 			LLFGI::RoomsVerified() ? "verified" : "unverified: portal-strict lights skipped",
 			LLFGI::RoomsDropped() ? std::format(", {} past the 128 cap", LLFGI::RoomsDropped()).c_str() : "");
-		ImGui::Text("GPU: %.3f ms", timer.ms);
+		ImGui::Text("Static lights injected: %u, dropped past the 256 cap: %u (GPU time: perf overlay, \"ER GI Volume\")", lightsInjected, lightsDropped);
 		changed |= ImGui::SliderFloat("Strength", &s.strength, 0.0f, 4.0f, "%.2f");
 		changed |= ImGui::SliderFloat("Point light bounce", &s.pointBounce, 0.0f, 4.0f, "%.2f");
 		changed |= ImGui::SliderFloat("Bounce ambient share", &s.ambientShare, 0.0f, 1.0f, "%.2f");
@@ -263,7 +314,7 @@ public:
 			Sanitize();
 	}
 
-	void DrawOverlayStats() override { ImGui::Text("ER GI Volume: %s, %.3f ms", status, timer.ms); }
+	void DrawOverlayStats() override { ImGui::Text("ER GI Volume: %s, %u lights", status, lightsInjected); }
 
 	void ShaderDefines(std::vector<std::pair<std::string, std::string>>& a_out) const override { a_out.emplace_back("LS_ER_GI", "1"); }
 
@@ -321,8 +372,8 @@ public:
 		out.push_back(std::format("  status: {} (enabled {} failed {}), inputs {} (1 point, 2 sun)", status, enabled, failed, inputBits));
 		out.push_back(std::format("  origin cell {},{},{} eye mod {:.1f},{:.1f},{:.1f}; exposed cells last frame {}, clears {}", originCell[0],
 			originCell[1], originCell[2], eyeMod[0], eyeMod[1], eyeMod[2], exposedCells, clears));
-		out.push_back(std::format("  LLF lights {}, rooms {} ({}), rooms dropped {}; GPU {:.3f} ms", LLFGI::Lights().size(), LLFGI::Rooms().size(),
-			LLFGI::RoomsVerified() ? "verified" : "unverified", LLFGI::RoomsDropped(), timer.ms));
+		out.push_back(std::format("  LLF lights {}, static injected {} dropped {}; rooms {} ({}), rooms dropped {}", LLFGI::Lights().size(),
+			lightsInjected, lightsDropped, LLFGI::Rooms().size(), LLFGI::RoomsVerified() ? "verified" : "unverified", LLFGI::RoomsDropped()));
 		return out;
 	}
 
@@ -335,6 +386,7 @@ private:
 		SetStatus(why);
 		if (!bits) {
 			BindZero();  // every term off: the PS reads zeros, b13 strength stays 0
+			clearPending = true;  // the volume stops following the camera: stale when an input returns
 			return;
 		}
 
@@ -359,29 +411,109 @@ private:
 		if (!originValid || NeedsClear(originCell, next, kDims))
 			clearPending = true;
 		exposedCells = originValid && !clearPending ? ExposedCount(originCell, next, kDims) : 0;
+		const Int3 old = originCell;
 		originCell = next;
 		originValid = true;
 		eyeMod = EyeMod(eye, kDims, kCell);
 		dynEyeMod = EyeMod(eye, kDynDims, kDynCell);
 
-		timer.Begin();
-		if (clearPending) {
-			constexpr FLOAT kZero[4]{};
-			for (auto& v : statics)
+		{
+			PerfOverlay::Scope scope("World", "ER GI Volume");
+			BindZero();  // the volumes are UAVs below; the PS slots get them back after the passes
+			InjectStatic(old, std::exchange(clearPending, false));
+			for (auto& v : movings) {  // rebuilt every frame (Task 5 injects; empty until then)
+				constexpr FLOAT kZero[4]{};
 				D3D::context->ClearUnorderedAccessViewFloat(v.uav.Get(), kZero);
-			clearPending = false;
-			++clears;
+			}
 		}
-		for (auto& v : movings) {  // rebuilt every frame (Task 5 injects; empty until then)
-			constexpr FLOAT kZero[4]{};
-			D3D::context->ClearUnorderedAccessViewFloat(v.uav.Get(), kZero);
-		}
-		timer.End();
 
 		BindVolumes();
 		PushParams(true);
 		SharedData::FlushLiteParams();  // this frame's eye offset for this frame's draws
 		lastRunFrame = frame;
+	}
+
+	// Static volume pass (ERGIInjectCS): exposed / cleared texels written, this frame's z slice blended, point lights only
+	// (the sun term joins in plan Task 6). A cleared volume is fully rewritten here, so no separate clear.
+	void InjectStatic(const Int3& a_old, bool a_cleared)
+	{
+		if (a_cleared)
+			++clears;
+		double corner[3], cornerMax[3];
+		for (int i = 0; i < 3; ++i) {
+			corner[i] = static_cast<double>(originCell[i]) * kCell;
+			cornerMax[i] = corner[i] + kDims[i] * static_cast<double>(kCell);
+		}
+
+		lightsDropped = static_cast<std::uint32_t>(SelectStaticLights(LLFGI::Lights(), corner, cornerMax, selected));
+		lightsInjected = static_cast<std::uint32_t>(selected.size());
+		gpuLights.clear();
+		for (const auto* l : selected) {
+			GPULight g{};
+			for (int i = 0; i < 3; ++i)
+				g.position[i] = static_cast<float>(l->position[i] - corner[i]);
+			g.radius = l->radius;
+			std::copy_n(l->color, 3, g.color);
+			g.fade = l->fade;
+			g.flags = l->flags;
+			std::copy_n(l->roomFlags, 4, g.rooms);
+			g.localShadowIndex = l->localShadowIndex;
+			gpuLights.push_back(g);
+		}
+		gpuRooms.clear();
+		for (const auto& r : LLFGI::Rooms()) {
+			GPURoom g{};
+			for (int i = 0; i < 3; ++i) {
+				g.centre[i] = static_cast<float>(r.center[i] - corner[i]);
+				g.halfExtents[i] = r.halfExtents[i];
+				for (int k = 0; k < 3; ++k)
+					g.axes[k][i] = r.axes[3 * i + k];  // column k of the row-major matrix = box axis k
+			}
+			g.index = r.index;
+			gpuRooms.push_back(g);
+		}
+		Upload(lightBuffer, gpuLights);
+		Upload(roomBuffer, gpuRooms);
+
+		const auto& shadow = SharedData::LLFLocalShadowViews();
+		const auto& s = settings;
+		InjectCB    cb{};
+		for (int i = 0; i < 3; ++i) {
+			cb.origin[i] = originCell[i];
+			cb.oldOrigin[i] = a_old[i];
+			cb.cornerWS[i] = static_cast<float>(corner[i]);
+		}
+		cb.origin[3] = static_cast<std::int32_t>(frame);
+		cb.oldOrigin[3] = a_cleared ? 1 : 0;
+		cb.params[0] = s.pointBounce;
+		cb.params[1] = s.ambientShare;
+		cb.params[2] = kCell;
+		cb.params[3] = static_cast<float>(s.updateSlices);
+		cb.counts[0] = lightsInjected;
+		cb.counts[1] = static_cast<std::uint32_t>(gpuRooms.size());
+		cb.counts[2] = LLFGI::RoomsVerified() ? 1u : 0u;
+		cb.counts[3] = shadow[0] && shadow[1] ? 1u : 0u;
+		injectCB.Update(D3D::context, cb);
+
+		auto*              c = D3D::context;
+		D3D::StateBackup   backup;
+		SharedData::BindForCompute();  // b4-b6 + b12: LLF local shadow settings for GetLocalShadow
+		ID3D11ShaderResourceView* srvs[2]{ lightBuffer.srv.Get(), roomBuffer.srv.Get() };
+		c->CSSetShaderResources(0, 2, srvs);
+		c->CSSetShaderResources(SharedData::kLLFLocalShadowSlot, 2, shadow.data());
+		ID3D11SamplerState* linear = PostProcess::LinearClamp();
+		c->CSSetSamplers(0, 1, &linear);
+		ID3D11Buffer* cbs[1]{ injectCB.buffer.Get() };
+		c->CSSetConstantBuffers(0, 1, cbs);
+		ID3D11UnorderedAccessView* uavs[3]{ statics[0].uav.Get(), statics[1].uav.Get(), statics[2].uav.Get() };
+		c->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+		c->CSSetShader(injectCS.Get(), nullptr, 0);
+		c->Dispatch(kDims[0] / 4, kDims[1] / 4, kDims[2] / 4);  // numthreads(4, 4, 4)
+
+		ID3D11ShaderResourceView*  nullSrvs[2]{};
+		ID3D11UnorderedAccessView* nullUavs[3]{};
+		c->CSSetShaderResources(SharedData::kLLFLocalShadowSlot, 2, nullSrvs);  // outside StateBackup's CS t0-t17
+		c->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
 	}
 
 	// sun ground bounce input (exterior, sun capture available): wired in plan Task 6
@@ -428,9 +560,20 @@ private:
 
 	void EnsureResources()
 	{
+		if (ShaderCompiler::Generation() != compiledGeneration) {
+			compiledGeneration = ShaderCompiler::Generation();
+			injectCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl");
+		}
+		if (!injectCS)
+			throw std::runtime_error("ERGIInjectCS failed to compile (see the shader compiler log lines)");
 		if (statics[0].res)
 			return;
+		if (!TypedLoadSupported())
+			throw std::runtime_error("the GPU cannot read RGBA16F through a UAV (the volume's temporal blend needs it)");
 		BindZero();
+		lightBuffer = MakeDynamicStructured(sizeof(GPULight), kMaxStaticLights);
+		roomBuffer = MakeDynamicStructured(sizeof(GPURoom), LLFGI::kMaxRooms);
+		injectCB.Create(D3D::device);
 		for (auto& v : statics)
 			v = MakeVolume(kDims);
 		for (auto& v : movings)
@@ -442,11 +585,17 @@ private:
 
 	std::array<Volume, 3>            statics, movings;  // R, G, B
 	ComPtr<ID3D11ShaderResourceView> zero;
-	GpuTimer                         timer;
+	DynamicStructured                lightBuffer, roomBuffer;
+	PostProcess::ConstantBuffer<InjectCB> injectCB;
+	ComPtr<ID3D11ComputeShader>      injectCS;
+	std::uint32_t                    compiledGeneration = ~0u;
+	std::vector<const LLFGI::GILight*> selected;
+	std::vector<GPULight>            gpuLights;
+	std::vector<GPURoom>             gpuRooms;
+	std::uint32_t                    lightsInjected = 0, lightsDropped = 0;
 	Int3                             originCell{};
 	bool                             originValid = false;
 	bool                             clearPending = true;
-	std::uint32_t                    sliceCursor = 0;  // next static slab to re-update (plan Task 4)
 	std::int64_t                     exposedCells = 0;
 	std::uint64_t                    clears = 0;
 	std::array<float, 3>             eyeMod{}, dynEyeMod{};

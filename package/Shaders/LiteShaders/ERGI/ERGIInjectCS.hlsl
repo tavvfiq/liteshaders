@@ -1,0 +1,137 @@
+// ERGIInjectCS.hlsl: ER GI Volume static injection (src/Features/ERGIVolume.cpp, docs/ER_GI_VOLUME_DESIGN.md).
+// What: one thread per texel of the 128 x 128 x 64 toroidal static volume. A texel holds the world cell
+// `texel = world cell mod dims`; it is recomputed when the volume just scrolled onto it or was cleared (written
+// without blend), or when its z plane is in this frame's update slice (blended 0.5 with the old value), and kept
+// otherwise. The value is one bounce of every static light near the cell as L1 SH per colour channel.
+// Why: point lights bounce off the walls and floors around them; the PS reads this instead of a flat ambient.
+// Reference: tools/test_er_gi_rooms.py (texel_world_cell, cell_update, portal_gate, inject_point).
+// Positions here are relative to the volume's min corner (world cell Origin x cell size), against float precision
+// far from the world origin.
+
+#include "Common/FrameBuffer.hlsli"
+#include "Common/SharedData.hlsli"
+#include "LightLimitFix/LightLimitFix.hlsli"  // t102 / t103 local shadow cache + GetLocalShadow (the forward code)
+#include "LiteShaders/ERGI/ERGIVolume.hlsli"
+
+// ---- inputs (ERGIVolume.cpp InjectCB / GPULight / GPURoom; same layouts) ----
+cbuffer InjectCB : register(b0)
+{
+	int4   Origin;     // xyz world cell of this frame's min corner, w frame index
+	int4   OldOrigin;  // xyz last frame's min corner, w 1 = cleared (write every texel)
+	float4 Params;     // x point bounce, y bounce ambient share, z cell size, w update slices
+	uint4  Counts;     // x lights, y rooms, z rooms verified, w local shadow cache bound
+	float4 CornerWS;   // xyz world position of the min corner (GetLocalShadow eye), w unused
+};
+
+struct GPULight
+{
+	float3 position;  // relative to the min corner
+	float  radius;
+	float3 color;
+	float  fade;
+	uint   flags;  // LightLimitFix/Common.hlsli LightFlags
+	uint4  rooms;
+	int    localShadowIndex;  // -1 = none
+	float2 pad;
+};
+
+struct GPURoom
+{
+	float3 centre;  // relative to the min corner
+	uint   index;   // room bit
+	float3 halfExtents;
+	float  pad0;
+	float3 axisX;  // box axes in world space
+	float  pad1;
+	float3 axisY;
+	float  pad2;
+	float3 axisZ;
+	float  pad3;
+};
+
+StructuredBuffer<GPULight> Lights : register(t0);
+StructuredBuffer<GPURoom>  Rooms : register(t1);
+SamplerState               LinearSampler : register(s0);
+
+RWTexture3D<float4> VolumeR : register(u0);
+RWTexture3D<float4> VolumeG : register(u1);
+RWTexture3D<float4> VolumeB : register(u2);
+
+static const int3 Dims = int3(128, 128, 64);
+static const uint PortalStrictFlag = 1u << 0;
+
+// Room bits of the boxes containing p (tools/test_er_gi_rooms.py obb_contains).
+uint4 RoomMask(float3 p)
+{
+	uint4 mask = 0;
+	[loop] for (uint i = 0; i < Counts.y; i++)
+	{
+		const GPURoom r = Rooms[i];
+		const float3  d = p - r.centre;
+		const float3  local = float3(dot(d, r.axisX), dot(d, r.axisY), dot(d, r.axisZ));
+		if (all(abs(local) <= r.halfExtents))
+			mask |= (uint4(0, 1, 2, 3) == (r.index >> 5)) ? (1u << (r.index & 31)) : 0u;
+	}
+	return mask;
+}
+
+[numthreads(4, 4, 4)] void main(uint3 tid : SV_DispatchThreadID)
+{
+	if (any(tid >= uint3(Dims)))
+		return;
+
+	// texel -> world cell (texel_world_cell), then the update rule (cell_update)
+	const int3 t = int3(tid);
+	// positive modulo in uint (|Origin| stays far below 4096 volumes = 16M units)
+	const int3 w = Origin.xyz + int3(uint3(t - Origin.xyz + Dims * 4096) % uint3(Dims));
+	const bool write = OldOrigin.w != 0 || any(w < OldOrigin.xyz) || any(w >= OldOrigin.xyz + Dims);
+	const uint slices = max((uint)Params.w, 1u);
+	if (!write && (tid.z % slices) != ((uint)Origin.w % slices))
+		return;
+
+	const float3 p = (float3(w - Origin.xyz) + 0.5) * Params.z;
+	float4       shR = 0.0, shG = 0.0, shB = 0.0;
+	uint4        mask = 0;
+	bool         maskDone = false;
+
+	[loop] for (uint i = 0; i < Counts.x; i++)
+	{
+		const GPULight light = Lights[i];
+		const float3   toLight = light.position - p;
+		const float    dist = length(toLight);
+		if (dist >= light.radius)
+			continue;
+		// portal_gate: portal-strict lights only inside their own rooms, never while the boxes are unverified
+		[branch] if (light.flags & PortalStrictFlag)
+		{
+			if (!Counts.z)
+				continue;
+			if (!maskDone) {
+				mask = RoomMask(p);
+				maskDone = true;
+			}
+			if (!any(mask & light.rooms))
+				continue;
+		}
+		const float3 n = dist > 1e-4 ? toLight / dist : float3(0.0, 0.0, 1.0);
+		float        v = Params.x * light.fade * LsERGI::PointFalloff(dist, light.radius);
+		// the LLF cache shadows the light from this cell (the cell centre stands in for the bouncing surfaces)
+		[branch] if (Counts.w && light.localShadowIndex >= 0)
+			v *= LightLimitFix::GetLocalShadow(LinearSampler, (uint)light.localShadowIndex, p, CornerWS.xyz, n, false, 0.0);
+		// inject_point: L1 toward the light, its directional part scaled by (1 - ambient share)
+		float4 basis = LsERGI::ProjectL1(n, v);
+		basis.xyz *= 1.0 - Params.y;
+		shR += basis * light.color.r;
+		shG += basis * light.color.g;
+		shB += basis * light.color.b;
+	}
+
+	if (!write) {  // re-updated texel: temporal 0.5 against flicker as lights fade in and out of the list
+		shR = lerp(VolumeR[tid], shR, 0.5);
+		shG = lerp(VolumeG[tid], shG, 0.5);
+		shB = lerp(VolumeB[tid], shB, 0.5);
+	}
+	VolumeR[tid] = shR;
+	VolumeG[tid] = shG;
+	VolumeB[tid] = shB;
+}

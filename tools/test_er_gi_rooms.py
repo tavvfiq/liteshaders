@@ -5,7 +5,11 @@
 # Why: the engine data and compute passes cannot be unit-run offline; these pin the rules the C++ / HLSL must follow.
 # Run with: python -I tools/test_er_gi_rooms.py
 import math
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_er_gi_math import Y0, Y1, eval_l1 as eval_sh, falloff  # noqa: E402  (the shared SH / falloff reference)
 
 # ---- reference ----
 MAX_ROOMS = 128  # LLF roomFlags: 4 x 32 bits
@@ -72,6 +76,75 @@ def is_dynamic(state, key, pos, frame, actor):
     return actor or frame - last_move < DYNAMIC_HOLD_FRAMES
 
 
+FLAG_PORTAL_STRICT, FLAG_LIGHTNING, FLAG_GI_DYNAMIC, FLAG_DISABLED = 1 << 0, 1 << 5, 1 << 6, 1 << 9
+MAX_STATIC_LIGHTS = 256
+
+
+def room_mask(rooms):
+    m = [0, 0, 0, 0]
+    for r in rooms:
+        m[r // 32] |= 1 << (r % 32)
+    return tuple(m)
+
+
+def portal_gate(light, cell_mask, verified):
+    """Inject a light into a cell? Portal-strict lights only where the cell's room mask overlaps the light's rooms, and
+    not at all when the room boxes could not be verified (no bounce rather than a leak into the next room)."""
+    if not light["flags"] & FLAG_PORTAL_STRICT:
+        return True
+    if not verified:
+        return False
+    return any(a & b for a, b in zip(light["rooms"], cell_mask))
+
+
+def luminance(c):
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def make_light(i, pos, radius, lum):
+    return {"id": i, "pos": pos, "radius": radius, "color": (lum, lum, lum), "fade": 1.0, "flags": 0}
+
+
+def select_static_lights(lights, vmin, vmax):
+    """Static-volume lights: not disabled / lightning / moving, fade > 0, sphere touching the volume box; brightest
+    (luminance(color x fade) x radius^2) first, at most 256; returns (uploaded, dropped)."""
+    def touches(l):
+        d2 = sum(max(lo - p, 0.0, p - hi) ** 2 for p, lo, hi in zip(l["pos"], vmin, vmax))
+        return d2 < l["radius"] ** 2
+    cand = [l for l in lights if not l["flags"] & (FLAG_DISABLED | FLAG_LIGHTNING | FLAG_GI_DYNAMIC) and l["fade"] > 0.0 and touches(l)]
+    cand.sort(key=lambda l: luminance(tuple(c * l["fade"] for c in l["color"])) * l["radius"] ** 2, reverse=True)
+    return cand[:MAX_STATIC_LIGHTS], max(0, len(cand) - MAX_STATIC_LIGHTS)
+
+
+def texel_world_cell(texel, origin, dims):
+    """World cell held by a texel of the toroidal volume whose min corner is world cell `origin`."""
+    return tuple(o + (t - o) % d for t, o, d in zip(texel, origin, dims))
+
+
+def cell_update(texel, world, old, dims, frame, slices, cleared):
+    """write: recompute without blend (after a clear, or a cell the volume just scrolled onto); blend: this frame's
+    slice of texel z planes (temporal 0.5); skip: keep last value."""
+    if cleared or any(not (o <= w < o + d) for w, o, d in zip(world, old, dims)):
+        return "write"
+    return "blend" if texel[2] % slices == frame % slices else "skip"
+
+
+def inject_point(light, cell_pos, point_bounce, ambient_share):
+    """One light's bounce into a cell, per colour channel as (L1x, L1y, L1z, L0): ProjectL1 toward the light, its L1
+    band scaled by (1 - ambient share) (the share becomes direction-less ambient)."""
+    d = tuple(lp - cp for lp, cp in zip(light["pos"], cell_pos))
+    dist = math.sqrt(sum(c * c for c in d))
+    f = falloff(dist, light["radius"])
+    if f <= 0.0:
+        return tuple((0.0, 0.0, 0.0, 0.0) for _ in range(3))
+    n = tuple(c / dist for c in d) if dist > 1e-4 else (0.0, 0.0, 1.0)
+    out = []
+    for c in light["color"]:
+        v = point_bounce * c * light["fade"] * f
+        out.append((v * Y1 * n[0] * (1 - ambient_share), v * Y1 * n[1] * (1 - ambient_share), v * Y1 * n[2] * (1 - ambient_share), v * Y0))
+    return tuple(out)
+
+
 # ---- tests ----
 
 
@@ -123,6 +196,66 @@ def test_dynamic_hysteresis():
     assert is_dynamic(st, "torch", (5, 0, 0), frame=30, actor=False)  # still within 30 frames of the move
     assert not is_dynamic(st, "torch", (5, 0, 0), frame=31, actor=False)
     assert is_dynamic(st, "carried", (0, 0, 0), frame=0, actor=True)  # attached to an actor: always dynamic
+
+
+def test_portal_strict_gating():
+    rooms3 = room_mask([3])
+    light = {"flags": FLAG_PORTAL_STRICT, "rooms": rooms3}
+    assert not portal_gate(light, room_mask([4]), verified=True)
+    assert portal_gate(light, room_mask([3, 70]), verified=True)
+    assert not portal_gate(light, room_mask([3]), verified=False)  # unverified rooms: no bounce from portal-strict lights
+    free = {"flags": 0, "rooms": rooms3}
+    assert portal_gate(free, room_mask([4]), verified=False)  # not portal-strict: rooms never matter
+
+
+def test_light_cap():
+    lights = [make_light(i, (0.0, 0.0, 0.0), radius=100.0, lum=float(i + 1)) for i in range(300)]
+    up, dropped = select_static_lights(lights, (-2048.0, -2048.0, -1024.0), (2048.0, 2048.0, 1024.0))
+    assert len(up) == 256 and dropped == 44
+    assert min(l["id"] for l in up) == 44  # the 44 dimmest are dropped
+
+
+def test_light_skip():
+    vmin, vmax = (-2048.0, -2048.0, -1024.0), (2048.0, 2048.0, 1024.0)
+    keep = make_light(0, (0.0, 0.0, 0.0), 100.0, 1.0)
+    skipped = [
+        dict(make_light(1, (0.0, 0.0, 0.0), 100.0, 1.0), flags=FLAG_DISABLED),
+        dict(make_light(2, (0.0, 0.0, 0.0), 100.0, 1.0), flags=FLAG_LIGHTNING),
+        dict(make_light(3, (0.0, 0.0, 0.0), 100.0, 1.0), flags=FLAG_GI_DYNAMIC),
+        dict(make_light(4, (0.0, 0.0, 0.0), 100.0, 1.0), fade=0.0),
+        make_light(5, (3000.0, 0.0, 0.0), 100.0, 1.0),  # sphere outside the volume
+    ]
+    up, dropped = select_static_lights([keep] + skipped, vmin, vmax)
+    assert [l["id"] for l in up] == [0] and dropped == 0
+
+
+def test_texel_world_cell():
+    dims, origin = (128, 128, 64), (-70, 5, 1000)
+    for t in [(0, 0, 0), (127, 127, 63), (57, 3, 40)]:
+        w = texel_world_cell(t, origin, dims)
+        assert all(origin[i] <= w[i] < origin[i] + dims[i] for i in range(3)), (t, w)
+        assert all(w[i] % dims[i] == t[i] for i in range(3))
+
+
+def test_update_rule():
+    dims = (128, 128, 64)
+    old, new = (0, 0, 0), (1, 0, 0)
+    assert cell_update(texel=(0, 5, 3), world=(128, 5, 3), old=old, dims=dims, frame=0, slices=8, cleared=False) == "write"  # exposed
+    assert cell_update(texel=(1, 5, 3), world=(1, 5, 3), old=old, dims=dims, frame=3, slices=8, cleared=False) == "blend"  # its slice
+    assert cell_update(texel=(1, 5, 3), world=(1, 5, 3), old=old, dims=dims, frame=4, slices=8, cleared=False) == "skip"
+    assert cell_update(texel=(1, 5, 3), world=(1, 5, 3), old=old, dims=dims, frame=4, slices=8, cleared=True) == "write"
+
+
+def test_point_injection():
+    light = {"pos": (0.0, 0.0, 0.0), "radius": 256.0, "color": (1.0, 0.5, 0.0), "fade": 1.0}
+    sh = inject_point(light, (64.0, 0.0, 0.0), point_bounce=1.0, ambient_share=0.0)
+    from_light = eval_sh(sh[0], (-1.0, 0.0, 0.0))  # normal facing the light
+    away = eval_sh(sh[0], (1.0, 0.0, 0.0))
+    assert from_light > away >= 0.0  # L1 clamps the far side to 0
+    flat = inject_point(light, (64.0, 0.0, 0.0), point_bounce=1.0, ambient_share=1.0)
+    assert abs(eval_sh(flat[0], (-1.0, 0.0, 0.0)) - eval_sh(flat[0], (1.0, 0.0, 0.0))) < 1e-9  # pure ambient
+    assert sh[2] == (0.0, 0.0, 0.0, 0.0)  # blue channel of an orange light
+    assert inject_point(light, (300.0, 0.0, 0.0), 1.0, 0.0)[0] == (0.0, 0.0, 0.0, 0.0)  # beyond the radius
 
 
 def main():
