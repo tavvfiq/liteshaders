@@ -9,6 +9,7 @@ import concurrent.futures
 import glob
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -616,6 +617,18 @@ GI_SLOT_SETS = [("Lighting.hlsl", ["VC", "SPECULAR", "LS_ER_GI"]), ("Lighting.hl
                 ("RunGrass.hlsl", ["TRUE_PBR", "GRASS_LIGHTING", "LS_ER_GI"])]
 
 
+def check_cs_paths() -> list[str]:
+    """Every PostProcess::CompileCS("...") literal in src/ names a file under package/Shaders/LiteShaders (CompileCS
+    prefixes Data/Shaders/LiteShaders itself; 0.28.1 passed "LiteShaders/ERGI/..." = "cannot open" at runtime)."""
+    out = []
+    for cpp in sorted((ROOT / "src").rglob("*.cpp")):
+        for m in re.finditer(r'PostProcess::CompileCS\(\s*"([^"]+)"', cpp.read_text(errors="ignore")):
+            rel = m.group(1).replace("\\\\", "/")
+            if not (SHADERS / "LiteShaders" / rel).is_file():
+                out.append(f"{cpp.relative_to(ROOT)}: CompileCS(\"{m.group(1)}\") -> Data/Shaders/LiteShaders/{rel} does not exist")
+    return out
+
+
 def check_gi_slots(fxc: str) -> list[str]:
     import re, tempfile
     bad = []
@@ -686,7 +699,7 @@ def main() -> int:
                 failed += 1
                 print("     " + err.replace("\n", "\n     ")[:2000])
     print(f"{len(jobs) - failed}/{len(jobs)} passed")
-    for msg in check_feature_offsets(fxc) + check_gi_slots(fxc):
+    for msg in check_cs_paths() + check_feature_offsets(fxc) + check_gi_slots(fxc):
         print("FAIL " + msg)
         failed += 1
     return 1 if failed else 0

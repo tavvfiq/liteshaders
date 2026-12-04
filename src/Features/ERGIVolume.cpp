@@ -664,9 +664,10 @@ private:
 				base.emplace_back("ENABLE_LL", "");
 			auto sunDefines = base;
 			sunDefines.emplace_back("LS_ERGI_SUN", "");
-			injectCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl", base);
-			injectSunCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl", sunDefines);
-			dynamicCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIDynamicCS.hlsl", base);
+			// CompileCS prefixes Data\Shaders\LiteShaders (tools/compile_test.py check_cs_paths)
+			injectCS = PostProcess::CompileCS("ERGI\\ERGIInjectCS.hlsl", base);
+			injectSunCS = PostProcess::CompileCS("ERGI\\ERGIInjectCS.hlsl", sunDefines);
+			dynamicCS = PostProcess::CompileCS("ERGI\\ERGIDynamicCS.hlsl", base);
 		}
 		if (!injectCS || !injectSunCS || !dynamicCS)
 			throw std::runtime_error("ERGIInjectCS / ERGIDynamicCS failed to compile (see the shader compiler log lines)");
