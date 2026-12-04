@@ -18,6 +18,8 @@
 // engine flag gets back the value it had before we took it over.
 // Bottled also forces bUseTAA off at DataLoaded (Util::DisableVanillaTAA, Upscaling.cpp:593) and vanilla FXAA off with a
 // hook; neither is done here (docs/agent-notes/NOTES-taa.md). Off by default.
+// TemporalHost (TemporalHost.h): another resolver (NVIDIA DLSS) can take the resolve site; the plumbing then runs while
+// ER TAA is enabled OR a resolver is set, and the resolver's history validity is tracked apart from ER TAA's textures.
 #include "Config.h"
 #include "D3D.h"
 #include "Feature.h"
@@ -25,6 +27,7 @@
 #include "PerfOverlay.h"
 #include "PostProcess.h"
 #include "SharedData.h"
+#include "TemporalHost.h"
 
 #include <imgui.h>
 
@@ -57,6 +60,8 @@ namespace
 		if (bool* flag = TemporalFlag())
 			*flag = a_enabled;
 	}
+
+	TemporalHost::ResolveFn g_resolver = nullptr;  // set by the resolver's FrameBoundary (render thread)
 
 	bool MenuOpen(std::string_view a_menu)
 	{
@@ -176,6 +181,8 @@ public:
 						   "tonemap; ER Anti-Aliasing still runs afterwards. Replaces the game's own TAA while on.");
 		if (vanillaFXAA)
 			ImGui::TextColored({ 1.0f, 0.7f, 0.3f, 1.0f }, "Vanilla FXAA (bFXAAEnabled) is also on: it would blur the image further.");
+		if (TemporalHost::ResolverActive())
+			ImGui::TextColored({ 0.5f, 0.9f, 0.5f, 1.0f }, "Resolve owned by NVIDIA DLSS: the settings below apply when DLSS is off.");
 		ImGui::SliderFloat("History weight", &s.historyWeight, 0.5f, 0.98f, "%.2f");
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("How much of the previous frames each pixel keeps. Higher = smoother edges and less shimmer, but more "
@@ -216,7 +223,7 @@ public:
 	}
 
 	void OnResize() override { DropTextures(); }
-	void ResetHistory() override { historyValid = false; }
+	void ResetHistory() override { historyValid = resolverValid = false; }
 
 	// Bottled Upscaling::PostPostLoad (src/Features/Upscaling.cpp:660-692), checked first (LiteShaders hook rule): both call
 	// sites must be E8 calls inside the game's code segment that call into it (another plugin's hook would point
@@ -257,7 +264,7 @@ public:
 		++frame;
 		const bool loading = MenuOpen(RE::LoadingMenu::MENU_NAME);
 		if (wasLoading && !loading)
-			historyValid = false;  // new cell or teleport: last frame's image is somewhere else
+			historyValid = resolverValid = false;  // new cell or teleport: last frame's image is somewhere else
 		wasLoading = loading;
 		if (!enabled && history[0].tex)
 			DropTextures();
@@ -266,12 +273,12 @@ public:
 	// ---- Main_UpdateJitter, before the engine's jitter update: take the engine's TAA switch over, or give it back ----
 	void BeforeJitter()
 	{
-		const bool want = enabled && !failed && ps && Config::Get().postProcess && !MenuOpen(RE::MainMenu::MENU_NAME) && !MenuOpen(RE::LoadingMenu::MENU_NAME);
+		const bool want = (enabled || g_resolver) && !failed && ps && Config::Get().postProcess && !MenuOpen(RE::MainMenu::MENU_NAME) && !MenuOpen(RE::LoadingMenu::MENU_NAME);
 		if (want) {
 			if (!forcing) {
 				savedTemporal = GetTemporal();
 				forcing = true;
-				historyValid = false;
+				historyValid = resolverValid = false;
 				logger::info("[{}] active: engine jitter on, vanilla TAA resolve replaced (engine flag was {})", Id(), savedTemporal);
 			}
 			SetTemporal(true);  // Bottled ConfigureTAA (Upscaling.cpp:1047)
@@ -288,6 +295,10 @@ public:
 	{
 		if (SharedData::permutation.RenderToUI || frame == lastFrame || SharedData::CameraAge() > SharedData::kMaxPostCameraAge)
 			return;  // a menu 3D render, a second call this frame, or no main-world camera lately (PostProcess::Run's test)
+		if (g_resolver && ResolveExternal())
+			return;
+		if (!enabled)
+			return;  // plumbing kept on for a resolver that did not resolve this frame: nothing of ours to run
 		const auto main = D3D::GetTarget(RE::RENDER_TARGETS::kMAIN);
 		const auto motion = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
 		const auto mask = D3D::GetTarget(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK);
@@ -350,7 +361,31 @@ public:
 		status = valid ? "running" : "running (history reset this frame)";
 	}
 
-	bool forcing = false;           // we own the engine's taaEnabled this frame
+	// the registered resolver (TemporalHost) on this frame's engine targets; true = it wrote kMAIN
+	bool ResolveExternal()
+	{
+		const auto main = D3D::GetTarget(RE::RENDER_TARGETS::kMAIN);
+		const auto motion = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
+		const auto mask = D3D::GetTarget(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK);
+		auto*      depth = RE::BSGraphics::Renderer::GetSingleton()->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture;
+		if (!main.texture || !motion.texture || !depth)
+			return false;
+		D3D11_TEXTURE2D_DESC desc{};
+		main.texture->GetDesc(&desc);
+		const TemporalHost::Inputs in{ main.texture, motion.texture, mask.texture, d3d_cast<ID3D11Texture2D>(depth), jitterX, jitterY, desc.Width,
+			desc.Height, !(resolverValid && resolverFrame + 1 == frame) };
+		if (!g_resolver(in))
+			return false;
+		RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
+		resolverValid = true;
+		resolverFrame = lastFrame = frame;
+		historyValid = false;  // ER TAA's own history did not follow these frames
+		status = "resolve owned by NVIDIA DLSS";
+		return true;
+	}
+
+	bool  forcing = false;           // we own the engine's taaEnabled this frame
+	float jitterX = 0.0f, jitterY = 0.0f;  // this frame's engine jitter in pixels (after Main::UpdateJitter)
 	bool inMenuInterface = false;   // inside MenuManager::DrawInterfaceStart
 
 private:
@@ -368,6 +403,8 @@ private:
 	Texture                                history[2], prevMotion, debug;
 	int                                    current = 0;  // history[current] is written this frame, history[current ^ 1] read
 	bool                                   historyValid = false;
+	bool                                   resolverValid = false;  // the resolver resolved last frame (continuous history)
+	std::uint32_t                          resolverFrame = ~0u;
 	bool                                   savedTemporal = false;
 	bool                                   wasLoading = false;
 	bool                                   vanillaFXAA = false;
@@ -386,8 +423,14 @@ namespace
 	// Bottled Upscaling::Main_UpdateJitter::thunk (Upscaling.cpp:1834-1839)
 	void Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	{
-		Self().BeforeJitter();
+		auto& self = Self();
+		self.BeforeJitter();
 		func(a_state);
+		if (self.forcing && a_state && a_state->screenWidth && a_state->screenHeight) {
+			// tools/test_dlss_math.py jitter_px (Bottled Upscaling.cpp:1087-1089)
+			self.jitterX = -a_state->projectionPosScaleX * static_cast<float>(a_state->screenWidth) / 2.0f;
+			self.jitterY = a_state->projectionPosScaleY * static_cast<float>(a_state->screenHeight) / 2.0f;
+		}
 	}
 
 	// Bottled Upscaling::Main_PostProcessing::thunk (Upscaling.cpp:1857-1893), FSR / DLSS path: resolve, then vanilla TAA off
@@ -429,4 +472,10 @@ namespace
 bool ERTemporalAA_Active()
 {
 	return Self().forcing;
+}
+
+namespace TemporalHost
+{
+	void SetResolver(ResolveFn a_fn) { g_resolver = a_fn; }
+	bool ResolverActive() { return g_resolver && Self().forcing; }
 }
