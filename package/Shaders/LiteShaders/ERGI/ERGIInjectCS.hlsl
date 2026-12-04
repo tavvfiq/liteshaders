@@ -5,11 +5,14 @@
 // otherwise. The value is one bounce of every static light near the cell as L1 SH per colour channel.
 // Why: point lights bounce off the walls and floors around them; the PS reads this instead of a flat ambient.
 // Reference: tools/test_er_gi_rooms.py (texel_world_cell, cell_update, portal_gate, inject_point).
+// LS_ERGI_SUN (static pass, exteriors): adds sunlight bounced off the ground around the cell, from the Skylighting
+// zenith height map (t2) and the captured sun cascades (t3 + t98); tools/test_er_gi_math.py sun_bounce.
 // LS_ERGI_DYNAMIC (ERGIDynamicCS.hlsl): the 64 x 64 x 32 moving-light volume, 64-unit cells, every texel rewritten every
 // frame from at most 16 moving lights (no slices, no blend: those lights move).
 // Positions here are relative to the volume's min corner (world cell Origin x cell size), against float precision
 // far from the world origin.
 
+#include "Common/ColorManagement.hlsli"  // Color::PointLight / DirectionalLight: the colour space the Lighting PS lights in (ENABLE_LL)
 #include "Common/FrameBuffer.hlsli"
 #include "Common/SharedData.hlsli"
 #include "LightLimitFix/LightLimitFix.hlsli"  // t102 / t103 local shadow cache + GetLocalShadow (the forward code)
@@ -23,6 +26,8 @@ cbuffer InjectCB : register(b0)
 	float4 Params;     // x point bounce, y bounce ambient share, z cell size, w update slices
 	uint4  Counts;     // x lights, y rooms, z rooms verified, w local shadow cache bound
 	float4 CornerWS;   // xyz world position of the min corner (GetLocalShadow eye), w unused
+	float4 CornerMS;   // xyz min corner minus the eye (camera model space, zenith lookups), w sun bounce
+	float4 SunAlbedo;  // rgb ground albedo, w unused
 };
 
 struct GPULight
@@ -65,6 +70,104 @@ static const int3 Dims = int3(64, 64, 32);
 static const int3 Dims = int3(128, 128, 64);
 #endif
 static const uint PortalStrictFlag = 1u << 0;
+
+#if defined(LS_ERGI_SUN)
+// ---- sun inputs: Skylighting zenith capture (Skylighting.cpp), sun cascades (src/ShadowCapture.cpp; the
+// Common/ShadowSampling.hlsli DirectionalShadowLightData layout, declared here as ERFogInjectCS does) ----
+Texture2D<float>       ZenithDepth : register(t2);
+Texture2DArray<float>  SunShadowMap : register(t3);
+SamplerComparisonState ShadowCmp : register(s1);
+struct ERGIShadowData
+{
+	column_major float4x4 ShadowProj[2];
+	column_major float4x4 InvShadowProj[2];
+	float2 EndSplitDistances;
+	float2 StartSplitDistances;
+};
+StructuredBuffer<ERGIShadowData> SunShadowLights : register(t98);
+
+// Skylighting::ZenithProject (Skylighting.hlsli): top-down orthographic capture, depth grows downward
+float3 ZenithProject(float3 positionMS)
+{
+	return mul(SharedData::skylightingSettings.ZenithViewProj, float4(positionMS + SharedData::skylightingSettings.ZenithOffset, 1)).xyz;
+}
+
+// Height (camera model space z) of the topmost surface under a_xyMS; false outside the capture or where it saw nothing.
+// The projection is orthographic, so depth is linear in height: two projected heights give the inverse.
+bool GroundHeight(float2 a_xyMS, out float a_height)
+{
+	const float3 lo = ZenithProject(float3(a_xyMS, 0.0));
+	const float3 hi = ZenithProject(float3(a_xyMS, 256.0));
+	const float2 uv = float2(lo.x, -lo.y) * 0.5 + 0.5;
+	a_height = 0.0;
+	if (!SharedData::skylightingSettings.ZenithValid || any(uv <= 0.0) || any(uv >= 1.0) || abs(hi.z - lo.z) < 1e-8)
+		return false;
+	uint2 dims;
+	ZenithDepth.GetDimensions(dims.x, dims.y);
+	const float occluder = ZenithDepth.Load(int3(uv * dims, 0));
+	if (occluder <= 0.0 || occluder >= 1.0)
+		return false;
+	a_height = (occluder - lo.z) / (hi.z - lo.z) * 256.0;
+	return true;
+}
+
+// Sun visibility at a world position: the first cascade that covers it (1 outside both).
+float SunVisibility(float3 a_positionWS)
+{
+	const ERGIShadowData sd = SunShadowLights[0];
+	const float3         ls0 = mul(sd.ShadowProj[0], float4(a_positionWS, 1.0)).xyz;
+	const float3         ls1 = mul(sd.ShadowProj[1], float4(a_positionWS, 1.0)).xyz;
+	const bool           in0 = all(ls0.xy > 0.0) && all(ls0.xy < 1.0);
+	const bool           in1 = all(ls1.xy > 0.0) && all(ls1.xy < 1.0);
+	float                vis = 1.0;
+	[branch] if (in0 || in1)
+	{
+		const float3 ls = in0 ? ls0 : ls1;
+		vis = SunShadowMap.SampleCmpLevelZero(ShadowCmp, float3(ls.xy, in0 ? 0.0 : 1.0), ls.z - 0.0005);
+	}
+	return vis;
+}
+
+// tools/test_er_gi_math.py sun_bounce: 8 Vogel disk samples (radius 3 cells) rotated per world cell
+void AddSunBounce(float3 a_p, int3 a_w, inout float4 a_shR, inout float4 a_shG, inout float4 a_shB)
+{
+	const float3 L = SharedData::DirLightDirection.xyz;  // toward the sun
+	if (L.z <= 0.0)
+		return;
+	const float  cell = Params.z;
+	const float  R = 3.0 * cell;
+	const float3 cellMS = a_p + CornerMS.xyz;
+	const uint   hash = ((uint)a_w.x * 73856093u) ^ ((uint)a_w.y * 19349663u) ^ ((uint)a_w.z * 83492791u);
+	const float  angle = (hash & 0xffffu) * (6.2831853 / 65536.0);
+	const float3 radiance = Color::DirectionalLight(SharedData::DirLightColor.xyz) * SunAlbedo.rgb * (CornerMS.w / (8.0 * 3.14159265));
+	[loop] for (uint i = 0; i < 8; i++)
+	{
+		const float r = sqrt((i + 0.5) / 8.0);
+		const float a = i * 2.39996323 + angle;
+		const float2 xy = cellMS.xy + float2(cos(a), sin(a)) * (r * R);
+		float h, hx0, hx1, hy0, hy1;
+		if (!GroundHeight(xy, h) || h >= cellMS.z)
+			continue;
+		if (!GroundHeight(xy - float2(cell, 0.0), hx0) || !GroundHeight(xy + float2(cell, 0.0), hx1) ||
+			!GroundHeight(xy - float2(0.0, cell), hy0) || !GroundHeight(xy + float2(0.0, cell), hy1))
+			continue;
+		const float3 n = normalize(float3(-(hx1 - hx0) / (2.0 * cell), -(hy1 - hy0) / (2.0 * cell), 1.0));
+		const float  ndl = dot(n, L);
+		if (ndl <= 0.0)
+			continue;
+		const float3 g = float3(xy, h);
+		const float3 d = g - cellMS;
+		const float  dist = length(d);
+		const float3 dir = d / dist;  // cell -> ground: where the bounce arrives from
+		const float  w = saturate(-dot(n, dir)) / (1.0 + dist * dist / (R * R));
+		const float  vis = SunVisibility(g - CornerMS.xyz + CornerWS.xyz);
+		const float4 basis = LsERGI::ProjectL1(dir, vis * ndl * w);
+		a_shR += basis * radiance.r;
+		a_shG += basis * radiance.g;
+		a_shB += basis * radiance.b;
+	}
+}
+#endif
 
 // Room bits of the boxes containing p (tools/test_er_gi_rooms.py obb_contains).
 uint4 RoomMask(float3 p)
@@ -131,10 +234,14 @@ uint4 RoomMask(float3 p)
 		// inject_point: L1 toward the light, its directional part scaled by (1 - ambient share)
 		float4 basis = LsERGI::ProjectL1(n, v);
 		basis.xyz *= 1.0 - Params.y;
-		shR += basis * light.color.r;
-		shG += basis * light.color.g;
-		shB += basis * light.color.b;
+		const float3 color = Color::PointLight(light.color);  // as the Lighting PS lights with it (LLF buffer holds the raw colour)
+		shR += basis * color.r;
+		shG += basis * color.g;
+		shB += basis * color.b;
 	}
+#if defined(LS_ERGI_SUN)
+	AddSunBounce(p, w, shR, shG, shB);
+#endif
 
 	if (!write) {  // re-updated texel: temporal 0.5 against flicker as lights fade in and out of the list
 		shR = lerp(VolumeR[tid], shR, 0.5);

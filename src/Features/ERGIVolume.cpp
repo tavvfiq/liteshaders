@@ -7,17 +7,21 @@
 // Off by default. Python reference of the CPU logic: tools/test_er_gi_math.py (same names).
 #include "Features/ERGIVolume.h"
 #include "Features/LightLimitFixGI.h"
+#include "Features/LinearLighting.h"
 
 #include "D3D.h"
 #include "Feature.h"
 #include "PerfOverlay.h"
 #include "PostProcess.h"
 #include "ShaderCompiler.h"
+#include "ShadowCapture.h"
 #include "SharedData.h"
 
 #include <imgui.h>
 
-bool LLFActive();  // Features/LightLimitFix.cpp: LLF hooks in, enabled, Lighting replaced
+bool                                     LLFActive();  // Features/LightLimitFix.cpp: LLF hooks in, enabled, Lighting replaced
+bool                                     Skylighting_CompositeActive();  // Features/Skylighting.cpp
+std::array<ID3D11ShaderResourceView*, 3> Skylighting_CompositeSRVs();    // probes, coverage, zenith
 
 namespace
 {
@@ -145,8 +149,10 @@ namespace
 		float         params[4];     // point bounce, ambient share, cell size, update slices
 		std::uint32_t counts[4];     // lights, rooms, rooms verified, local shadow cache bound
 		float         cornerWS[4];   // min corner world position (GetLocalShadow eye)
+		float         cornerMS[4];   // min corner minus the eye (zenith lookups), w sun bounce
+		float         sunAlbedo[4];  // rgb ground albedo
 	};
-	static_assert(sizeof(InjectCB) == 80);
+	static_assert(sizeof(InjectCB) == 112);
 
 	// tools/test_er_gi_rooms.py select_static_lights: not disabled / lightning / moving, fade > 0, sphere touching the
 	// volume box; brightest (luminance(color x fade) x radius^2) first, at most 256. Returns the number dropped.
@@ -318,6 +324,8 @@ public:
 		ImGui::TextWrapped("One bounce of diffuse light from a volume around the camera: torch and lamp light bouncing off "
 						   "walls and floors (needs Light Limit Fix), and sunlight bouncing off the ground outdoors.");
 		ImGui::Text("Status: %s", status);
+		if (sunWhy)
+			ImGui::Text("Sun bounce off: %s", sunWhy);
 		ImGui::Text("Lights seen: %zu   rooms: %zu (%s)%s", LLFGI::Lights().size(), LLFGI::Rooms().size(),
 			LLFGI::RoomsVerified() ? "verified" : "unverified: portal-strict lights skipped",
 			LLFGI::RoomsDropped() ? std::format(", {} past the 128 cap", LLFGI::RoomsDropped()).c_str() : "");
@@ -391,7 +399,8 @@ public:
 	std::vector<std::string> DebugLines() const
 	{
 		std::vector<std::string> out;
-		out.push_back(std::format("  status: {} (enabled {} failed {}), inputs {} (1 point, 2 sun)", status, enabled, failed, inputBits));
+		out.push_back(std::format("  status: {} (enabled {} failed {}), inputs {} (1 point, 2 sun){}{}", status, enabled, failed, inputBits,
+			sunWhy ? "; sun off: " : "", sunWhy ? sunWhy : ""));
 		out.push_back(std::format("  origin cell {},{},{} eye mod {:.1f},{:.1f},{:.1f}; exposed cells last frame {}, clears {}", originCell[0],
 			originCell[1], originCell[2], eyeMod[0], eyeMod[1], eyeMod[2], exposedCells, clears));
 		out.push_back(std::format("  LLF lights {}, static injected {} dropped {}, moving injected {} dropped {}; rooms {} ({}), rooms dropped {}",
@@ -404,7 +413,8 @@ private:
 	void Run()
 	{
 		EnsureResources();  // throws -> Fail
-		const auto [bits, why] = InputStatus(LLFActive(), SunInput());
+		sunWhy = SunInput();
+		const auto [bits, why] = InputStatus(LLFActive(), sunWhy == nullptr);
 		inputBits = bits;
 		SetStatus(why);
 		if (!bits) {
@@ -466,8 +476,9 @@ private:
 			cornerMax[i] = corner[i] + kDims[i] * static_cast<double>(kCell);
 		lightsDropped = static_cast<std::uint32_t>(SelectStaticLights(LLFGI::Lights(), corner.data(), cornerMax, selected));
 		lightsInjected = static_cast<std::uint32_t>(selected.size());
+		const bool     sun = (inputBits & kInputSun) != 0;
 		const InjectCB cb = MakeCB(originCell, a_old, a_cleared, corner, kCell, static_cast<float>(settings.updateSlices));
-		Dispatch(injectCS.Get(), staticCB, cb, lightBuffer, corner, statics, kDims);
+		Dispatch(sun ? injectSunCS.Get() : injectCS.Get(), staticCB, cb, lightBuffer, corner, statics, kDims, sun);
 	}
 
 	// Moving-light volume pass (ERGIDynamicCS): every texel, every frame, from the 16 moving lights nearest the eye.
@@ -478,7 +489,7 @@ private:
 		dynDropped = static_cast<std::uint32_t>(SelectDynamicLights(LLFGI::Lights(), eyeWS, selected));
 		dynInjected = static_cast<std::uint32_t>(selected.size());
 		const InjectCB cb = MakeCB(origin, origin, true, corner, kDynCell, 1.0f);
-		Dispatch(dynamicCS.Get(), dynamicCB, cb, dynLightBuffer, corner, movings, kDynDims);
+		Dispatch(dynamicCS.Get(), dynamicCB, cb, dynLightBuffer, corner, movings, kDynDims, false);
 	}
 
 	static std::array<double, 3> Corner(const Int3& a_origin, float a_cell)
@@ -505,12 +516,17 @@ private:
 		cb.counts[1] = static_cast<std::uint32_t>(LLFGI::Rooms().size());
 		cb.counts[2] = LLFGI::RoomsVerified() ? 1u : 0u;
 		cb.counts[3] = shadow[0] && shadow[1] ? 1u : 0u;
+		for (int i = 0; i < 3; ++i) {
+			cb.cornerMS[i] = static_cast<float>(a_corner[i] - eyeWS[i]);
+			cb.sunAlbedo[i] = settings.groundAlbedo[i];
+		}
+		cb.cornerMS[3] = settings.sunBounce;
 		return cb;
 	}
 
 	// Uploads `selected` (positions relative to a_corner) and the room boxes, then runs one inject pass into a_volumes.
 	void Dispatch(ID3D11ComputeShader* a_cs, PostProcess::ConstantBuffer<InjectCB>& a_cbuffer, const InjectCB& a_cb, const DynamicStructured& a_lights,
-		const std::array<double, 3>& a_corner, std::array<Volume, 3>& a_volumes, const Int3& a_dims)
+		const std::array<double, 3>& a_corner, std::array<Volume, 3>& a_volumes, const Int3& a_dims, bool a_sun)
 	{
 		gpuLights.clear();
 		for (const auto* l : selected) {
@@ -549,6 +565,14 @@ private:
 		c->CSSetShaderResources(SharedData::kLLFLocalShadowSlot, 2, SharedData::LLFLocalShadowViews().data());
 		ID3D11SamplerState* linear = PostProcess::LinearClamp();
 		c->CSSetSamplers(0, 1, &linear);
+		if (a_sun) {  // LS_ERGI_SUN: zenith height map t2, sun cascades t3 + t98, comparison sampler s1
+			ID3D11ShaderResourceView* sunSrvs[2]{ Skylighting_CompositeSRVs()[2], ShadowCapture::ShadowMap() };
+			c->CSSetShaderResources(2, 2, sunSrvs);
+			ID3D11ShaderResourceView* lightData = ShadowCapture::LightData();
+			c->CSSetShaderResources(ShadowCapture::kLightDataSlot, 1, &lightData);
+			ID3D11SamplerState* cmp = shadowCmp.Get();
+			c->CSSetSamplers(1, 1, &cmp);
+		}
 		ID3D11Buffer* cbs[1]{ a_cbuffer.buffer.Get() };
 		c->CSSetConstantBuffers(0, 1, cbs);
 		ID3D11UnorderedAccessView* uavs[3]{ a_volumes[0].uav.Get(), a_volumes[1].uav.Get(), a_volumes[2].uav.Get() };
@@ -559,11 +583,23 @@ private:
 		ID3D11ShaderResourceView*  nullSrvs[2]{};
 		ID3D11UnorderedAccessView* nullUavs[3]{};
 		c->CSSetShaderResources(SharedData::kLLFLocalShadowSlot, 2, nullSrvs);  // outside StateBackup's CS t0-t17
+		if (a_sun)
+			c->CSSetShaderResources(ShadowCapture::kLightDataSlot, 1, nullSrvs);
 		c->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
 	}
 
-	// sun ground bounce input (exterior, sun capture available): wired in plan Task 6
-	bool SunInput() const { return false; }
+	// Sun ground bounce input: nullptr when every input is there, else why it is off (menu / gi query).
+	// The term needs open sky, the Skylighting zenith height map and a sun cascade capture this frame.
+	static const char* SunInput()
+	{
+		if (SharedData::InInterior())
+			return "interior (no sky)";
+		if (!Skylighting_CompositeActive() || !Skylighting_CompositeSRVs()[2])
+			return "Skylighting is not running (it supplies the ground height map)";
+		if (!ShadowCapture::ShadowMap() || !ShadowCapture::LightData())
+			return "no sun shadow capture this frame";
+		return nullptr;
+	}
 
 	void SetStatus(const char* a_status)
 	{
@@ -606,13 +642,32 @@ private:
 
 	void EnsureResources()
 	{
-		if (ShaderCompiler::Generation() != compiledGeneration) {
+		if (ShaderCompiler::Generation() != compiledGeneration || LinearLighting::Active() != compiledLinear) {
 			compiledGeneration = ShaderCompiler::Generation();
-			injectCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl");
-			dynamicCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIDynamicCS.hlsl");
+			compiledLinear = LinearLighting::Active();
+			// COMPUTESHADER opens Color::PointLight / DirectionalLight (ColorManagement.hlsli); ENABLE_LL as the Lighting PS
+			// are compiled (DeferredLights.cpp does the same), so the bounce is in the colour space they light in
+			std::vector<std::pair<std::string, std::string>> base{ { "COMPUTESHADER", "" } };
+			if (compiledLinear)
+				base.emplace_back("ENABLE_LL", "");
+			auto sunDefines = base;
+			sunDefines.emplace_back("LS_ERGI_SUN", "");
+			injectCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl", base);
+			injectSunCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIInjectCS.hlsl", sunDefines);
+			dynamicCS = PostProcess::CompileCS("LiteShaders\\ERGI\\ERGIDynamicCS.hlsl", base);
 		}
-		if (!injectCS || !dynamicCS)
+		if (!injectCS || !injectSunCS || !dynamicCS)
 			throw std::runtime_error("ERGIInjectCS / ERGIDynamicCS failed to compile (see the shader compiler log lines)");
+		if (!shadowCmp) {  // as ERVolumetricFog: outside the cascade = lit
+			D3D11_SAMPLER_DESC sd{};
+			sd.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+			sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+			sd.BorderColor[0] = sd.BorderColor[1] = sd.BorderColor[2] = sd.BorderColor[3] = 1.0f;
+			sd.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+			sd.MaxLOD = D3D11_FLOAT32_MAX;
+			if (FAILED(D3D::device->CreateSamplerState(&sd, &shadowCmp)))
+				throw std::runtime_error("ER GI shadow sampler creation failed");
+		}
 		if (statics[0].res)
 			return;
 		if (!TypedLoadSupported())
@@ -636,9 +691,12 @@ private:
 	ComPtr<ID3D11ShaderResourceView> zero;
 	DynamicStructured                lightBuffer, dynLightBuffer, roomBuffer;
 	PostProcess::ConstantBuffer<InjectCB> staticCB, dynamicCB;  // one each: both passes run in one frame
-	ComPtr<ID3D11ComputeShader>      injectCS, dynamicCS;
+	ComPtr<ID3D11ComputeShader>      injectCS, injectSunCS, dynamicCS;
+	ComPtr<ID3D11SamplerState>       shadowCmp;
+	const char*                      sunWhy = "waiting for the first world frame";
 	double                           eyeWS[3]{};
 	std::uint32_t                    compiledGeneration = ~0u;
+	bool                             compiledLinear = false;
 	std::vector<const LLFGI::GILight*> selected;
 	std::vector<GPULight>            gpuLights;
 	std::vector<GPURoom>             gpuRooms;

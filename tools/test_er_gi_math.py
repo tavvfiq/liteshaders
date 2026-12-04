@@ -61,6 +61,55 @@ def edge_fade(p_rel_centre, size, cell):
     return min(1.0, max(0.0, inside / (4.0 * cell)))
 
 
+# ---- sun ground bounce (ERGIInjectCS.hlsl LS_ERGI_SUN) ----
+SUN_SAMPLES = 8
+SUN_DISK_CELLS = 3.0
+
+
+def vogel(i, n, angle):
+    """Vogel (golden-angle) disk point i of n on the unit disk, rotated by angle."""
+    r = math.sqrt((i + 0.5) / n)
+    a = i * 2.39996323 + angle
+    return r * math.cos(a), r * math.sin(a)
+
+
+def sun_bounce(cell, height, sun_dir, sun_color, shadow, albedo, cell_size, angle):
+    """Sunlight bounced off the ground around a cell, as L1 SH per colour channel. 8 ground samples on a disk of radius
+    3 cells; per sample: height from the zenith map (None = outside the capture -> skipped), skipped when the ground is
+    above the cell, ground normal from central differences (1-cell step), radiance sun x shadow x max(N.L, 0) x albedo /
+    pi, sent toward the cell with the ground-side cosine and the weight 1 / (1 + d^2 / R^2); sum / 8."""
+    R = SUN_DISK_CELLS * cell_size
+    acc = [[0.0] * 4 for _ in range(3)]
+    for i in range(SUN_SAMPLES):
+        dx, dy = vogel(i, SUN_SAMPLES, angle)
+        x, y = cell[0] + dx * R, cell[1] + dy * R
+        h = height(x, y)
+        if h is None or h >= cell[2]:
+            continue
+        hx0, hx1, hy0, hy1 = height(x - cell_size, y), height(x + cell_size, y), height(x, y - cell_size), height(x, y + cell_size)
+        if None in (hx0, hx1, hy0, hy1):
+            continue
+        n = (-(hx1 - hx0) / (2 * cell_size), -(hy1 - hy0) / (2 * cell_size), 1.0)
+        ln = math.sqrt(sum(c * c for c in n))
+        n = tuple(c / ln for c in n)
+        g = (x, y, h)
+        ndl = max(0.0, sum(a * b for a, b in zip(n, sun_dir)))
+        if ndl <= 0.0:
+            continue
+        vis = shadow(g)
+        d = tuple(gi - ci for gi, ci in zip(g, cell))
+        dist = math.sqrt(sum(c * c for c in d))
+        dirn = tuple(c / dist for c in d)  # cell -> ground: where the bounce comes from
+        cos_g = max(0.0, -sum(a * b for a, b in zip(n, dirn)))
+        w = cos_g / (1.0 + dist * dist / (R * R))
+        for ch in range(3):
+            v = sun_color[ch] * vis * ndl * albedo[ch] / math.pi * w
+            sh = project_l1(dirn, v)
+            for k in range(4):
+                acc[ch][k] += sh[k] / SUN_SAMPLES
+    return tuple(tuple(c) for c in acc)
+
+
 # ---- CPU state (mirror of src/Features/ERGIVolume.cpp) ----
 DEFAULTS = {
     "strength": 1.0, "pointBounce": 0.35, "ambientShare": 0.5, "sunBounce": 1.0, "groundAlbedo": (0.25, 0.25, 0.25),
@@ -206,6 +255,24 @@ def test_missing_inputs_bind_zero():
     assert input_status(llf=False, sun=True) == (2, "sun only")
     assert input_status(llf=False, sun=False)[0] == 0
     assert input_status(llf=False, sun=False)[1].startswith("inactive")
+
+
+def test_sun_bounce_flat_ground():
+    ground = lambda x, y: -64.0  # flat ground 64 units below the cell
+    lit = lambda p: 1.0
+    sh = sun_bounce((0.0, 0.0, 0.0), ground, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
+    r = sh[0]
+    assert r[3] > 0.0  # L0: some bounce arrives
+    assert r[2] < 0.0 and abs(r[0]) < 0.05 * -r[2] and abs(r[1]) < 0.05 * -r[2]  # L1 points down (8 Vogel taps: small xy residue)
+    assert eval_l1(r, (0.0, 0.0, -1.0)) > eval_l1(r, (0.0, 0.0, 1.0))  # a downward-facing surface gets more
+    below = sun_bounce((0.0, 0.0, 0.0), ground, (0.0, 0.6, -0.8), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
+    assert below[0] == (0.0, 0.0, 0.0, 0.0)  # sun below the horizon
+    dark = sun_bounce((0.0, 0.0, 0.0), ground, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lambda p: 0.0, (0.25, 0.25, 0.25), 32.0, 0.0)
+    assert dark[0] == (0.0, 0.0, 0.0, 0.0)  # fully shadowed ground
+    buried = sun_bounce((0.0, 0.0, -100.0), ground, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
+    assert buried[0] == (0.0, 0.0, 0.0, 0.0)  # cell under the ground: every sample is above it
+    nomap = sun_bounce((0.0, 0.0, 0.0), lambda x, y: None, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
+    assert nomap[0] == (0.0, 0.0, 0.0, 0.0)  # outside the zenith capture
 
 
 def main():
