@@ -7,7 +7,7 @@
 // Why this way: the research's architecture C, clustered compute on LLF's clusters (no new culling); the lighting math is
 // the forward shader's for the eligible vanilla materials (Lambert + Blinn-Phong x the ER key-light AO / contact
 // weights), with the forward shader's own inputs: the engine shadow mask t14 with the forward screen-UV transform,
-// ScreenSpaceShadows t45, ER AO t59, LLF t35-t37 (the same SRVs the Lighting PS read this frame). Concept only from Elden
+// ER AO t59, LLF t35-t37 (the same SRVs the Lighting PS read this frame). Concept only from Elden
 // Ring (GXLightAcc / GXRend_TileBasedLighting: direct light accumulated per pixel from a light list); no ER code.
 // Variants: ENABLE_LL (Linear Lighting), TERRAIN_BLENDING (R32_FLOAT depth view, as the composite), LS_DL_DEBUG_OUT (the
 // debug output pass that paints the debug views over the finished frame, dispatched after the composite), LS_DL_PBR
@@ -127,7 +127,6 @@ float3 Turbo(float x)
 #else
 // ---- the light pass ----
 #	include "LightLimitFix/LightLimitFix.hlsli"                // t35-t37 clusters, GetClusterIndex / GetAttenuation, t102-t103 local shadow cache + GetLocalShadow (forward code)
-#	include "ScreenSpaceShadows/ScreenSpaceShadows.hlsli"      // t45, the forward contact-shadow read
 #	include "LiteShaders/ERAO/ERAOApply.hlsli"                 // t59, the forward ER AO + contact-shadow read
 
 #	if defined(LS_DL_PBR)
@@ -209,9 +208,6 @@ RWTexture2D<float4> DebugOut : register(u2);  // bound in debug views only
 		// inputs the PS read this frame; one the pass cannot see (view unbound at the pass, logged by DeferredLights.cpp) is skipped
 		uint inputs = LsDeferredLights::Inputs();
 		uint2 inputSize;
-		ScreenSpaceShadows::ScreenSpaceShadowsTexture.GetDimensions(inputSize.x, inputSize.y);
-		if (inputSize.x == 0)
-			inputs &= ~LsDeferredLights::InputContactShadows;
 		LsERAOShadow.GetDimensions(inputSize.x, inputSize.y);
 		if (inputSize.x == 0)
 			inputs &= ~LsDeferredLights::InputERAO;
@@ -247,9 +243,6 @@ RWTexture2D<float4> DebugOut : register(u2);  // bound in debug views only
 			const float3 L = SharedData::DirLightDirection.xyz;  // the PS keeps pixels whose PerGeometry sun differs forward
 			const float NdotL = dot(N, L);
 			float shadow = ShadowMaskTexture.SampleLevel(LinearSampler, shadowUV, 0).x;
-			// contact shadows (SCREEN_SPACE_SHADOWS, DEFERRED branch: no surface test, lit side only)
-			if ((inputs & LsDeferredLights::InputContactShadows) && !SharedData::InInterior && NdotL >= 0.0)
-				shadow *= ScreenSpaceShadows::GetScreenSpaceShadows(float3(id.xy + 0.5, depth), uv, 0.0).x;
 			// ER AO (LS_ER_AO): sun contact shadow through the key weight, key-light AO on diffuse and specular
 			const bool erAO = (inputs & LsDeferredLights::InputERAO) != 0;
 			const float erContact = lerp(1.0, erAOShadow.y, LiteParams::RigKey.z);

@@ -84,7 +84,7 @@ namespace LsDeferredLights
 	static const uint DebugLocalShadow = 6;  // phase 3: cache visibility vs the engine mask channel, per owned shadowed light
 
 	// b13 LiteParams.DeferredLights.w bits: inputs of the Lighting PS the pass mirrors (set from the feature defines)
-	static const uint InputContactShadows = 1;  // SCREEN_SPACE_SHADOWS (PS t45)
+	// bit 1 unused (was CS contact shadows, removed 0.27.7)
 	static const uint InputERAO = 2;            // LS_ER_AO (PS t59)
 	static const uint InputTruePBR = 4;         // "Include True PBR": PBR pixels may be deferred-lit (pass variant LS_DL_PBR)
 	static const uint InputERRig = 8;           // LS_ER_RIG: the PBR lobe uses ER widening + Hammon visibility (PBRMath.hlsli)

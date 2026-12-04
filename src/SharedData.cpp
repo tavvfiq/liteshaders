@@ -25,7 +25,6 @@ namespace
 
 	// PS t46-t49 SSGI views (SetSSGIViews); the feature owns them and clears them before releasing
 	std::array<ID3D11ShaderResourceView*, 4> g_ssgiViews{};
-	ID3D11ShaderResourceView*                g_sssView = nullptr;  // PS t45 (SetSSSView)
 	ID3D11ShaderResourceView*                g_eraoView = nullptr;  // PS t59 (SetERAOView)
 	std::array<ID3D11ShaderResourceView*, 2> g_erfogViews{};  // PS t57 integrated, t58 injected (SetERFogViews)
 	std::array<ID3D11ShaderResourceView*, 7> g_snowViews{};   // PS t38-t44 (SetSnowCoverViews)
@@ -338,7 +337,6 @@ namespace SharedData
 			depth = blended;
 		D3D::context->PSSetShaderResources(17, 1, &depth);
 		D3D::context->PSSetShaderResources(kSSGISlot, static_cast<UINT>(g_ssgiViews.size()), g_ssgiViews.data());
-		D3D::context->PSSetShaderResources(kSSSSlot, 1, &g_sssView);
 		D3D::context->PSSetShaderResources(kERAOSlot, 1, &g_eraoView);
 		D3D::context->PSSetShaderResources(kERFogSlot, 2, g_erfogViews.data());
 		D3D::context->PSSetShaderResources(kSnowCoverSlot, static_cast<UINT>(g_snowViews.size()), g_snowViews.data());
@@ -391,13 +389,6 @@ namespace SharedData
 		g_eraoView = a_view;
 		if (D3D::context)
 			D3D::context->PSSetShaderResources(kERAOSlot, 1, &g_eraoView);
-	}
-
-	void SetSSSView(ID3D11ShaderResourceView* a_view)
-	{
-		g_sssView = a_view;
-		if (D3D::context)
-			D3D::context->PSSetShaderResources(kSSSSlot, 1, &g_sssView);
 	}
 
 	void SetSSGIViews(const std::array<ID3D11ShaderResourceView*, 4>& a_views)

@@ -1,18 +1,3 @@
-diff --git a/Lighting.hlsl b/Lighting.hlsl
-index 3450b33..02fd467 100644
---- a/Lighting.hlsl
-+++ b/Lighting.hlsl
-@@ -2921,8 +2921,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
- #		if defined(TRUE_PBR)
- 		if (thinSurfaceNormals) {
- 			float faceLightAngle = dot(thinSurfaceFaceNormal, DirLightDirection);
--			dirDetailedShadow *= ScreenSpaceShadows::GetThinSurfaceScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise, faceLightAngle);
--			float2 screenSpaceShadows = ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise);
-+			dirDetailedShadow *= lerp(1.0, ScreenSpaceShadows::GetThinSurfaceScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise, faceLightAngle), sssSurfaceMatch);
-+			float2 screenSpaceShadows = lerp(1.0.xx, ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise), sssSurfaceMatch);
- 			dirTransmissionContactShadow = faceLightAngle >= 0.0 ? screenSpaceShadows.x : screenSpaceShadows.y;
- 		} else
- #		endif
 diff --git a/Common/LightingEval.hlsli b/Common/LightingEval.hlsli
 index 9afd643..a46421b 100644
 --- a/Common/LightingEval.hlsli

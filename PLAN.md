@@ -28,7 +28,7 @@ Rule: visible features are ER-style, clean-room; CS ports only as foundations (T
    status: CHANGELOG.txt.
    0.13.0 (untested): Bottled Snow Cover port + Vyn config (data file; DECISIONS 61).
    0.12.0 (untested): weather wetness + snow cover, ER detail maps (Detail Maps Pack), ER BRDF on glint / thin-surface lobes (DECISIONS 60).
-3. [x] (0.6.0, untested) ER AO + ER screen-space shadows; CS SSGI+AO and CS contact shadows stand down while ER runs (removal after in-game confirmation) (docs/ER_AO_SHADOWS_DESIGN.md).
+3. [x] (0.6.0; USER-CONFIRMED 2026-12-04) ER AO + ER screen-space shadows; CS contact shadows removed 0.27.7, CS SSGI kept (stands down while ER AO runs) (docs/ER_AO_SHADOWS_DESIGN.md).
 4. [x] (0.6.0 + 0.9.0 + 0.10.1 local fog volumes auto + JSON, off by default, untested) ER volumetric fog: composite after opaque, alpha/effects/water fog at own depth, ER Atmosphere hands off automatically (docs/ER_FOG_COMPLETION_DESIGN.md).
 5. [x] (0.10.2, off by default, untested; CS IBL kept, see DECISIONS 57) ER reflections: local probes + SSR (absorbs CS IBL; Skylighting removed unless the rig needs it).
 6. [~] ER camera: AA done (0.11.0, single-frame edge AA, DECISIONS 59, untested); DoF, motion blur open.
@@ -43,10 +43,10 @@ Open bugs: see STATE.md "Open bugs".
 
 ## Next (proposed)
 1. In-game checks of the untested backlog and the open bugs (STATE.md "Open bugs" / "Next step"), log first.
-2. Remove CS SSGI / contact-shadow fallbacks once ER AO + ER screen-space shadows are confirmed in game (DECISIONS 39,
-   roadmap step 3); keep CS SSGI where the deferred composite uses it.
-3. DLSS/Streamline (roadmap 7): first give Screen Space Shadows and Volumetric Lighting dynamic-resolution handling
-   (both assume full screen today).
+2. GI decision (user asked about ER-style GI, 2026-12-04): keep CS SSGI (only bounce source; stands down with ER AO), let
+   it run indirect-light-only beside ER AO, or build an ER-style irradiance volume (DECISIONS 75).
+3. DLSS/Streamline (roadmap 7): first give ER AO / contact shadows and Volumetric Lighting dynamic-resolution handling
+   (Volumetric Lighting assumes full screen today; check ER AO).
 4. Shadow Limit Fix (roadmap 1c), after LLF is confirmed.
 5. Grass on SE/AE 1.6: CS BindLegacyGrassPerGeometryToPixelShader hook.
 6. ImageSpace replacement (CS name->descriptor table + legacy constant-layout hooks) if wanted.

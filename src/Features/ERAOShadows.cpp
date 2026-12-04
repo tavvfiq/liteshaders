@@ -10,8 +10,8 @@
 // apply them per light term through the ER light-rig weights (ERLightRig.cpp: key AO / contact-shadow weights,
 // opposite / fill AO weights, ambient and specular AO weights), not as a final-colour multiply. Vanilla SAO is off
 // while ER AO produced this frame (VanillaSAO.h, shared with SSGI).
-// The CS ports stand down while their ER counterpart runs (ERAOShadows.h): SSGI for AO, ScreenSpaceShadows for
-// contact shadows. Interiors / no full sky: no contact shadows (no real sun); AO stays.
+// CS SSGI stands down while ER AO runs (ERAOShadows.h); CS contact shadows were removed in 0.27.7 (ER contact
+// shadows user-confirmed). Interiors / no full sky: no contact shadows (no real sun); AO stays.
 #include "Features/ERAOShadows.h"
 #include "Features/ReverseZ.h"
 
@@ -160,8 +160,8 @@ public:
 			changed = true;
 		}
 		ImGui::TextWrapped("ER-style ambient occlusion and sun contact shadows from the depth buffer, applied per light "
-						   "through the ER light rig weights. Replaces vanilla SSAO; Community Shaders SSGI and Contact "
-						   "Shadows stand down while these run.");
+						   "through the ER light rig weights. Replaces vanilla SSAO; Community Shaders SSGI stands down "
+						   "while ER AO runs.");
 		ImGui::Text("Status: %s", status);
 		changed |= ImGui::Checkbox("Ambient occlusion", &s.ao);
 		ImGui::BeginDisabled(!s.ao);
@@ -234,7 +234,6 @@ public:
 	}
 
 	bool AOActive() const { return enabled && !failed && settings.ao; }
-	bool ShadowsActive() const { return enabled && !failed && settings.shadows; }
 
 private:
 	void Run()
@@ -427,5 +426,4 @@ static Feature::Registrar<ERAOShadowsFeature> reg;
 namespace ERAOShadows
 {
 	bool AOActive() { return Feature::Registrar<ERAOShadowsFeature>::instance.AOActive(); }
-	bool ShadowsActive() { return Feature::Registrar<ERAOShadowsFeature>::instance.ShadowsActive(); }
 }

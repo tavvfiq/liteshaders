@@ -841,3 +841,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Release tree vs 0.27.5: same 396-file list; only CommunityShaders.dll differs (no shader change, cache stays valid).
 - validate_release_tree PASS; LiteShaders-0.27.6.zip sha256
   1100130733b5539cc2658e22e9ce5a3b73b0daf40e02895d28f98d4052c8f6c9. In game: untested.
+
+## 0.27.7 (2026-12-04)
+- User 2026-12-04: ER AO + ER contact shadows work in game (removal condition of DECISIONS 39).
+- Patch re-sync (scratch copy, bottled-shaders 61f728aab5a7, patches without 40 + trimmed 50 / 92): every patch applies;
+  regenerated Lighting.hlsl copied in (no sssSurfaceMatch left). `git grep ScreenSpaceShadows|SSSView|ShadowsActive -- src`:
+  only the LLF contact-shadow names remain.
+- xmake -y ok; DLL has no "ScreenSpaceShadows" / "contact shadows {}" strings. compile_test 5924/5924 passed.
+- Release tree vs 0.27.6: same file list; DLL, Lighting.hlsl, ERDeferredLights.hlsli, ERDeferredLightsCS.hlsl differ.
+- validate_release_tree PASS; LiteShaders-0.27.7.zip sha256
+  a5bfeea55ed1c1e030ffa8076560abd557b1c1adc8e2f0584a0123d3ac6580a1. In game: untested.

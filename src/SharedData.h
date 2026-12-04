@@ -107,13 +107,8 @@ namespace SharedData
 	inline constexpr UINT kSSGISlot = 46;
 	void SetSSGIViews(const std::array<ID3D11ShaderResourceView*, 4>& a_views);
 
-	// ScreenSpaceShadows (contact shadows) result for the replaced Lighting/RunGrass PS at t45
-	// (ScreenSpaceShadows/ScreenSpaceShadows.hlsli). Same lifetime rules as the SSGI views.
-	inline constexpr UINT kSSSSlot = 45;
-	void SetSSSView(ID3D11ShaderResourceView* a_view);
-
 	// ER AO + contact shadows (ERAOShadows.cpp) for the replaced Lighting/RunGrass PS at t59: R8G8, x = AO, y = sun
-	// contact shadow (LiteShaders/ERAO/ERAOApply.hlsli). Same lifetime rules as the SSS view.
+	// contact shadow (LiteShaders/ERAO/ERAOApply.hlsli). Same lifetime rules as the SSGI views.
 	inline constexpr UINT kERAOSlot = 59;  // t38-t44 belong to Snow Cover (SnowCover.hlsli); t57-t59 are only used by PhysicalSky compute
 	void SetERAOView(ID3D11ShaderResourceView* a_view);
 

@@ -20,7 +20,6 @@ SKY = ["SKYLIGHTING", "LS_SKYLIGHTING_NO_SHADOW_VIS"]
 IBLF = ["IBL", "LS_IBL_FORWARD"]
 # src/Features/ScreenSpaceGI.cpp (Lighting + RunGrass only; tools/patches/30-ssgi-forward.patch)
 SSGI = ["LS_SSGI"]
-SSS = ["SCREEN_SPACE_SHADOWS", "LS_SSS_FORWARD"]  # ScreenSpaceShadows.cpp ShaderDefines (patch 40)
 ER = ["LS_ER_SKIN", "LS_ER_FOLIAGE", "LS_ER_SPEC", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"]  # ERMaterials.cpp ShaderDefines
 RIG = ["LS_ER_RIG"]  # ERLightRig.cpp ShaderDefines (patch 60)
 ERAO = ["LS_ER_AO=3"]  # ERAOShadows.cpp ShaderDefines (patch 61; value = AO | contact shadows)
@@ -33,7 +32,7 @@ WALLRAIN = ["WETNESS_EFFECTS", "WETNESS_RAIN_FLOW"]
 DETAIL = ["DETAIL_MAPS", "LS_ER_DETAIL"]
 SNOWC = ["SNOW_COVER"]  # SnowCover.cpp (Bottled base: every class; Lighting / RunGrass / DistantTree read it)
 WATERFX = ["WATER_EFFECTS"]  # WaterEffects.cpp (Bottled base: every class; Lighting / RunGrass caustics, Water parallax)
-ALLF = SKY + IBLF + SSGI + SSS + ER + RIG + ERAO + TERR + WEATHER + DETAIL + SNOWC + WATERFX  # every LiteShaders feature define at once
+ALLF = SKY + IBLF + SSGI + ER + RIG + ERAO + TERR + WEATHER + DETAIL + SNOWC + WATERFX  # every LiteShaders feature define at once
 PBRG = ["TRUE_PBR", "GRASS_LIGHTING"]  # True PBR grass technique 9 (ShaderDefines.cpp GrassDefines)
 
 # (file, [define sets]); every set compiles as both VSHADER and PSHADER
@@ -101,14 +100,13 @@ CASES = {
         ["LANDSCAPE", "VC", "TRUE_PBR", "GLINT"] + ALLF,
         ["LANDSCAPE", "VC", "LOD_LAND_BLEND", "TRUE_PBR"] + ALLF,
         # forward contact shadows (patch 40), alone and with every other feature define
-        SSS,
-        ["VC", "SPECULAR", "SOFT_LIGHTING", "RIM_LIGHTING", "BACK_LIGHTING"] + SSS + SSGI + SKY + IBLF,
-        ["HAIR", "SKINNED"] + SSS,
-        ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR", "LS_ER_SKIN"] + SSS + SSGI + SKY + IBLF,
-        ["LANDSCAPE", "VC"] + SSS,
-        ["TREE_ANIM", "VC", "LS_ER_FOLIAGE"] + SSS,
-        ["LODLANDSCAPE"] + SSS,
-        ["ENVMAP"] + SSS,
+        ["VC", "SPECULAR", "SOFT_LIGHTING", "RIM_LIGHTING", "BACK_LIGHTING"] + SSGI + SKY + IBLF,
+        ["HAIR", "SKINNED"],
+        ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR", "LS_ER_SKIN"] + SSGI + SKY + IBLF,
+        ["LANDSCAPE", "VC"],
+        ["TREE_ANIM", "VC", "LS_ER_FOLIAGE"],
+        ["LODLANDSCAPE"],
+        ["ENVMAP"],
         ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR", "LS_ER_SKIN", "LS_ER_FOLIAGE", "LS_ER_SPEC"] + SSGI + SKY + IBLF,
         ["LANDSCAPE", "VC", "SPECULAR", "LS_ER_SPEC"] + SSGI,
         ["TREE_ANIM", "VC", "LS_ER_FOLIAGE"] + SSGI + SKY + IBLF,
@@ -128,7 +126,7 @@ CASES = {
         ["ENVMAP", "SPECULAR"] + ALLF,
         ["MULTI_LAYER_PARALLAX"] + ALLF,
         ["SPARKLE", "PROJECTED_UV"] + ALLF,
-        # ER AO + contact shadows (patch 61) alone and with the rig, as the runtime emits them (CS SSGI / SSS off)
+        # ER AO + contact shadows (patch 61) alone and with the rig, as the runtime emits them (CS SSGI off)
         ERAO,
         ["VC", "SPECULAR"] + ["LS_ER_AO=1"],
         ["VC", "SPECULAR", "SOFT_LIGHTING", "RIM_LIGHTING", "BACK_LIGHTING"] + ERAO + RIG + ER + SKY + IBLF,
@@ -224,8 +222,7 @@ CASES = {
         ["RENDER_DEPTH"] + SKY + IBLF,
         SSGI,
         ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND"] + SSGI + SKY + IBLF,
-        SSS,
-        ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND"] + SSS + SSGI + SKY + IBLF,
+        ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND"] + SSGI + SKY + IBLF,
         ["RENDER_DEPTH"] + SSGI,
         ["DO_ALPHA_TEST"] + ALLF,
         ERAO,
@@ -234,7 +231,7 @@ CASES = {
         # ER grass lighting (ERMaterials.cpp LS_ER_GRASS_LIGHT, tools/patches/68-er-grass-light.patch)
         ["LS_ER_GRASS_LIGHT"],
         ["RENDER_DEPTH", "LS_ER_GRASS_LIGHT"],
-        ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"] + SSS + SSGI + SKY + IBLF,
+        ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"] + SSGI + SKY + IBLF,
         ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"] + ERAO + RIG + SKY + IBLF,
         # True PBR grass (TruePBRGrass.cpp, CS technique 9 = TRUE_PBR + GRASS_LIGHTING, ShaderDefines.cpp GrassDefines)
         PBRG,
@@ -338,7 +335,7 @@ CASES = {
     ],
     "DistantTree.hlsl": [[], ["DO_ALPHA_TEST"], ["RENDER_DEPTH"], ["RENDER_DEPTH", "DO_ALPHA_TEST"], WEATHER + SKY, SNOWC + SKY, ["DO_ALPHA_TEST"] + SNOWC,
                          SKY + IBLF, ["DO_ALPHA_TEST"] + SKY + IBLF, ["RENDER_DEPTH"] + SKY + IBLF,
-                         SSS, ["DO_ALPHA_TEST"] + SSS + SKY + IBLF],
+                         ["DO_ALPHA_TEST"] + SKY + IBLF],
     "Utility.hlsl": [  # Build() always adds SHADOWSPLITCOUNT=3
         ["RENDER_SHADOWMAP", "SHADOWSPLITCOUNT=3", "NO_PIXEL_SHADER"],
         ["TEXTURE", "ALPHA_TEST", "RENDER_SHADOWMAP", "SHADOWSPLITCOUNT=3"],
@@ -421,13 +418,13 @@ CASES["Lighting.hlsl"] += [s + DEF for s in (
     ["VC", "TRUE_PBR"], ["VC", "TRUE_PBR", "GLINT"], ["LANDSCAPE", "VC", "TRUE_PBR"], ["LANDSCAPE", "VC", "TRUE_PBR", "LANDSCAPE_SEAMS"] + TERR,
     ["LANDSCAPE", "VC", "LOD_LAND_BLEND", "TRUE_PBR"] + ALLF, ["VC", "SPECULAR"] + ALLF, ["VC", "TRUE_PBR"] + ALLF + LLF,
     ["LANDSCAPE", "VC"] + ALLF + LLF + RZ, ["TREE_ANIM", "VC"] + ALLF + RZ, ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR"] + ALLF + LLF,
-    ["ENVMAP", "SPECULAR"] + ALLF + RZ, ["VC", "SPECULAR"] + DETAIL + LLF + RZ, ["VC", "SPECULAR"] + RIG + ERAO + SSGI + SSS)]
+    ["ENVMAP", "SPECULAR"] + ALLF + RZ, ["VC", "SPECULAR"] + DETAIL + LLF + RZ, ["VC", "SPECULAR"] + RIG + ERAO + SSGI)]
 CASES["Effect.hlsl"] += [s + DEF for s in (
     ["TEXCOORD", "TEXTURE"], ["VC", "TEXCOORD", "NORMALS", "TEXTURE", "FALLOFF", "SOFT"],
     ["SKINNED", "NORMALS", "MSN_SPU_SKINNED", "TEXCOORD", "TEXTURE", "MOTIONVECTORS_NORMALS"],
     ["NORMALS", "BINORMAL_TANGENT", "TEXCOORD", "TEXTURE", "LIGHTING"] + LLF, ["TEXCOORD", "TEXTURE", "ALPHA_TEST"] + RZ,
     ["SKINNED", "NORMALS", "TEXCOORD", "TEXTURE", "FALLOFF", "MEMBRANE"], ["TEXCOORD", "TEXTURE"] + WEATHER + SKY + IBLF)]
-CASES["DistantTree.hlsl"] += [s + DEF for s in ([], ["DO_ALPHA_TEST"], ["DO_ALPHA_TEST"] + SSS + SKY + IBLF + SNOWC, SKY + IBLF + RZ)]
+CASES["DistantTree.hlsl"] += [s + DEF for s in ([], ["DO_ALPHA_TEST"], ["DO_ALPHA_TEST"] + SKY + IBLF + SNOWC, SKY + IBLF + RZ)]
 # Subsurface Scattering (src/Features/SubsurfaceScattering.cpp, Bottled port, on by default): SSS on every replaced class;
 # only Lighting has code for it (Bottled branches + patch 82): deferred skin / True PBR masks, and inert in forward
 SUBS = ["SSS"]
@@ -441,7 +438,7 @@ CASES["Lighting.hlsl"] += [s + SUBS for s in (
 # Deferred lights phases 1-2 (src/Features/DeferredLights.cpp, LiteShaders/ERDeferredLights.hlsli included by every DEFERRED
 # Lighting set above): the per-light self-shadow test (EXTENDED_MATERIALS parallax / NMS / terrain) next to LLF
 CASES["Lighting.hlsl"] += [s + DEF + LLF for s in (["PARALLAX", "EXTENDED_MATERIALS"], ["VC", "SPECULAR", "EXTENDED_MATERIALS"],
-                                                   ["LANDSCAPE", "VC", "EXTENDED_MATERIALS"], ["VC", "SPECULAR", "SCREEN_SPACE_SHADOWS", "LS_SSS_FORWARD", "LS_ER_AO=3"])]
+                                                   ["LANDSCAPE", "VC", "EXTENDED_MATERIALS"], ["VC", "SPECULAR", "LS_ER_AO=3"])]
 # ... and on True PBR ("Include True PBR", NOTES-dlight-pbr.md): parallax (PBRParallax), wetness, terrain, SSS masks, cubemaps
 CASES["Lighting.hlsl"] += [s + DEF + LLF for s in (["VC", "TRUE_PBR", "EXTENDED_MATERIALS"], ["LANDSCAPE", "VC", "TRUE_PBR"] + ALLF,
                                                    ["VC", "TRUE_PBR", "SSS", "DYNAMIC_CUBEMAPS"] + RIG + ERAO + WEATHER, ["VC", "PROJECTED_UV", "TRUE_PBR"] + ALLF)]
@@ -492,9 +489,6 @@ VS_CASES = {
 CS_CASES = {
     "Skylighting/UpdateProbesCS.hlsl": [[], ["LS_SKYLIGHTING_NO_SHADOW_VIS"]],
     "IBL/DiffuseIBLCS.hlsl": [[]],
-    # ScreenSpaceShadows.cpp: SAMPLE_COUNT from the resolution (multiple of 8: 1080p q1 = 64, 1440p q4 = 320)
-    "ScreenSpaceShadows/RaymarchCS.hlsl": [["SAMPLE_COUNT=64"], ["SAMPLE_COUNT=80"], ["SAMPLE_COUNT=320"]],
-    "ScreenSpaceShadows/DenoiseCS.hlsl": [[], ["CROSS_RAY"]],
     # ERAOShadows.cpp: PostProcess::CompileCS with COMPUTESHADER
     "LiteShaders/ERAO/ERAOCS.hlsl": [["COMPUTESHADER"]],
     # ERVolumetricFog.cpp: PostProcess::CompileCS without defines

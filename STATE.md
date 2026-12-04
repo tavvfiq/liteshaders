@@ -13,7 +13,7 @@ history targets RGBA16F + TerrainBlending startup fix) is untested in game.
   the earlier rollback (`releases/0.4.2/`) no longer exists.
 - Ran in game later, specific fixes user-confirmed 2026-12-03/04: 0.21.1 (outdoor deferred lights), 0.22.0 (LLF
   contact shadows), 0.23.2/0.23.3 (first-person arms, grass), 0.24.0 (debug query channel), 0.24.7 (hands),
-  0.24.9 (local-shadow flicker gone). Not a whole-build confirmation.
+  0.24.9 (local-shadow flicker gone), ER AO + ER contact shadows (2026-12-04). Not a whole-build confirmation.
 - Untested in game: most features added since 0.6.0 (see CHANGELOG "untested"); 0.25.1 removed the 0.23.x
   first-person Reverse-Z workarounds (hands need a re-check).
 
@@ -64,14 +64,15 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   BlendedDecals call-site hook and on ISSAOComposite running after it (unverified in game).
 - LLF: vanilla fallback draws (compiling/failed permutations) get no global point lights (= CS); lists persist until
   cell reload after turning LLF off; iMagicLightMaxCount not restored when LLF off.
-- User's Settings.json has CS SSGI + contact shadows on: they now show Inactive while ER AO/shadows run.
+- User's Settings.json has CS SSGI on: it shows Inactive while ER AO runs (its ScreenSpaceShadows entry is ignored
+  since 0.27.7).
 - Visual result of the fog fix and contact shadows not yet reported by the user (log shows both active).
 - World map flicker (dark brown top-down frames, irregular) - suspect Skylighting occlusion pass in the map; untriaged.
 - LL: the volumetric-lighting composite colour is converted only while the Volumetric Lighting feature runs (0.10.0).
 - Skylighting: no shadow-cascade visibility (foliage keeps vanilla shadows); SetViewFrustum site checked for E8 only.
 - IBL: sky only (no Dynamic Cubemaps env, no static DDS).
 - SSGI: one frame late (ghosting on fast cuts), radiance includes specular/fog, no multi-bounce AO term.
-- Contact shadows: no dynamic resolution; distant trees / grass use CS's forward code without a depth-match test.
+- Contact shadows: ER only since 0.27.7 (Lighting + RunGrass); distant trees get none.
 - Posing as CS (0.5.1): PGLite's complexmaterial patcher is on, but the replica never defines EXTENDED_MATERIALS, so
   Complex Material meshes draw as plain env-map meshes (turn it off in PGLite or port Extended Materials). RELight may
   treat lights as ISL (we have no ISL). Theo's Render Pipeline and GPU SMP Physics hook/call real CS: keep them off.

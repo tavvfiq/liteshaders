@@ -1,6 +1,19 @@
 LiteShaders changelog
 =====================
 
+0.27.7 (2026-12-04) - CS contact shadows removed (ER AO + ER contact shadows user-confirmed)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.6.
+  - User 2026-12-04: ER AO and ER screen-space shadows work in game (DECISIONS 39 removal condition).
+  - Removed: src/Features/ScreenSpaceShadows.cpp + bend_sss_cpu.h, SharedData t45 (SetSSSView), menu entry,
+    ERAOShadows::ShadowsActive (only the CS port asked it), Deferred Lights contact-shadow input (C++ t45 bind +
+    ERDeferredLightsCS branch; input bit 1 now unused), tools/patches/40-sss-forward.patch and the patch 50 / 92 hunks
+    that only edited its forward block, compile_test SSS sets + RaymarchCS / DenoiseCS.
+  - Lighting.hlsl regenerated from pristine bottled-shaders 61f728aab5a7 + the remaining patches (scratch re-sync: every
+    patch applies; only the patch-40 lines differ from 0.27.6).
+  - Kept: CS SSGI (only indirect-light source, hosts the BlendedDecals call site Terrain Blending uses; stands down while
+    ER AO runs). Lost: contact shadows on distant trees (already off whenever ER contact shadows ran).
+  - Settings.json "ScreenSpaceShadows" entries are ignored. Shader cache rebuilds (Lighting / ERDeferredLights changed).
+
 0.27.6 (2026-12-04) - Cleanup: instancing probe removed; STATE/PLAN trimmed; tools/__pycache__ untracked
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.5.
   - InstancingProbe (0.25.0 Step 0 measurement) removed: it still wrapped BSBatchRenderer -> RenderPassImmediately on

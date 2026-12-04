@@ -1,7 +1,7 @@
 # ER AO + screen-space shadows: design notes (roadmap step 3)
 
-Status: implemented 2026-12-01 (unreleased, untested in game): src/Features/ERAOShadows.cpp, LiteShaders/ERAO/*,
-tools/patches/61-er-ao-shadows.patch. The CS ports stay (default off) and stand down while ER runs.
+Status: implemented 2026-12-01: src/Features/ERAOShadows.cpp, LiteShaders/ERAO/*, tools/patches/61-er-ao-shadows.patch.
+USER-CONFIRMED in game 2026-12-04. CS contact shadows removed in 0.27.7; CS SSGI kept (indirect light; DECISIONS 75).
 
 These replace the Community Shaders ports SSGI+AO (`src/Features/ScreenSpaceGI.cpp`) and contact shadows
 (`src/Features/ScreenSpaceShadows.cpp`), following the rule that visible features are ER-style and clean-room.

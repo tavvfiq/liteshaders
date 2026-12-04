@@ -9,7 +9,7 @@
 //     after the final depth copy and before SSGI / SSS / the composite, research section 6 "Where it runs").
 //   - Bottled Light Limit Fix (src/Features/LightLimitFix.cpp, LightLimitFix/*.hlsli): the light buffer and clusters
 //     t35-t37 the forward PS read this frame, GetClusterIndex / GetAttenuation unchanged.
-//   - the forward PS's sun inputs: engine kSHADOW_MASK (t14), ScreenSpaceShadows (t45), ER AO (t59).
+//   - the forward PS's sun inputs: engine kSHADOW_MASK (t14), ER AO (t59).
 //   - b13 LiteParams (SharedData::SetLiteParams) for the per-frame switches; the PS decides eligibility per pixel.
 // Off (both phases, the default until confirmed in game) = no b13 change, no pass, MASKS2 stays R16G16 and the
 // composite keeps its old variant: the frame is today's.
@@ -29,7 +29,6 @@ namespace
 {
 	constexpr std::size_t kParamsOffset = 352;  // b13 LiteParams.DeferredLights (LiteShaders/LiteParams.hlsli)
 	constexpr UINT        kLLFSlot = 35;        // t35-t37 LLF lights / list / grid (LightLimitFix.hlsli)
-	constexpr UINT        kContactSlot = 45;    // ScreenSpaceShadows.hlsli
 	constexpr UINT        kERAOSlot = 59;       // ERAO/ERAOApply.hlsli
 	constexpr UINT        kSceneDepthSlot = 17;  // SharedData::DepthTexture (LLF contact shadows)
 	constexpr UINT        kSpecularSlot = 28;   // composite t28 (Deferred.cpp), past SSGI t25-t27
@@ -40,7 +39,7 @@ namespace
 	constexpr const char* kDebugNames[kDebugCount] = { "Off", "Eligibility (why a pixel is / is not deferred-lit)",
 		"Forward vs deferred difference", "Double-count probe (both paths light)", "Light-count check (double / missing)",
 		"Lights per pixel (heat map)", "Local shadow: cache vs engine mask" };
-	constexpr std::uint32_t kInputContactShadows = 1, kInputERAO = 2, kInputTruePBR = 4, kInputERRig = 8, kInputShadowedLights = 16;
+	constexpr std::uint32_t kInputERAO = 2, kInputTruePBR = 4, kInputERRig = 8, kInputShadowedLights = 16;
 	constexpr UINT          kMasksSlot = 5;  // light pass t5 (LS_DL_PBR): G-buffer MASKS, .y = the True PBR weight
 	// G-buffer slots (src/Deferred.cpp kAlbedo / kReflectance / kMasks / kMasks2, as SubsurfaceScattering.cpp names them):
 	// the True PBR variant reads and rewrites ALBEDO / REFLECTANCE / MASKS2 through UAVs and reads MASKS
@@ -187,8 +186,7 @@ public:
 		ImGui::Text("Status: %s", status);
 		if (!statsText.empty())
 			ImGui::TextWrapped("%s", statsText.c_str());
-		ImGui::Text("Frames lit: %llu, inputs: contact shadows %s, ER AO %s", static_cast<unsigned long long>(frames),
-			(lastInputs & kInputContactShadows) ? "yes" : "no", (lastInputs & kInputERAO) ? "yes" : "no");
+		ImGui::Text("Frames lit: %llu, inputs: ER AO %s", static_cast<unsigned long long>(frames), (lastInputs & kInputERAO) ? "yes" : "no");
 	}
 
 	void DrawOverlayStats() override
@@ -239,7 +237,7 @@ public:
 			const bool pbr = ready.pbr && D3D::GetTarget(kAlbedoTarget).uav && D3D::GetTarget(kReflectanceTarget).uav && D3D::GetTarget(kMasks2Target).uav &&
 			                 D3D::GetTarget(kMasksTarget).srv;
 			const bool shadowedOn = llf && ShadowedWanted();
-			const std::uint32_t inputs = (DefineActive("SCREEN_SPACE_SHADOWS") ? kInputContactShadows : 0u) | (DefineActive("LS_ER_AO") ? kInputERAO : 0u) |
+			const std::uint32_t inputs = (DefineActive("LS_ER_AO") ? kInputERAO : 0u) |
 			                             (pbr ? kInputTruePBR : 0u) | (DefineActive("LS_ER_RIG") ? kInputERRig : 0u) | (shadowedOn ? kInputShadowedLights : 0u);
 			p = { sun && mask ? 1.0f : 0.0f, points && llf ? 1.0f : 0.0f, static_cast<float>(debugView), static_cast<float>(inputs) };
 			lastInputs = inputs;
@@ -295,10 +293,8 @@ public:
 		c->CSSetShaderResources(0, static_cast<UINT>(std::size(srvs)), srvs);
 		// the views the Lighting PS read this frame (PSGet adds a reference each)
 		ID3D11ShaderResourceView* llf[3]{};
-		ID3D11ShaderResourceView* contact = nullptr;
 		ID3D11ShaderResourceView* erao = nullptr;
 		c->PSGetShaderResources(kLLFSlot, 3, llf);
-		c->PSGetShaderResources(kContactSlot, 1, &contact);
 		c->PSGetShaderResources(kERAOSlot, 1, &erao);
 		// LLF contact shadows march SharedData::DepthTexture t17: the view the PS marched (post-Z-prepass copy / Terrain Blending
 		// depth, SharedData::Bind); StateBackup restores CS t17
@@ -314,18 +310,17 @@ public:
 		ID3D11ShaderResourceView* localShadow[2]{};
 		if (shadowedPass)
 			c->PSGetShaderResources(kLocalShadowSlot, 2, localShadow);
-		if ((lastInputs & kInputContactShadows) && !contact || (lastInputs & kInputERAO) && !erao || (lastParams[1] > 0.5f && !llf[2]) ||
+		if ((lastInputs & kInputERAO) && !erao || (lastParams[1] > 0.5f && !llf[2]) ||
 			(shadowedPass && (!localShadow[0] || !localShadow[1]))) {
 			static bool logged = false;
 			if (!std::exchange(logged, true))
-				logger::warn("[DeferredLights] an input the Lighting PS read is not bound at the pass (contact shadows {}, ER AO {}, LLF grid {}, local "
+				logger::warn("[DeferredLights] an input the Lighting PS read is not bound at the pass (ER AO {}, LLF grid {}, local "
 							 "shadow cache {}): that term is skipped (an owned shadowed light then lights unshadowed); the difference view shows where",
-					contact != nullptr, erao != nullptr, llf[2] != nullptr, !shadowedPass || (localShadow[0] && localShadow[1]));
+					erao != nullptr, llf[2] != nullptr, !shadowedPass || (localShadow[0] && localShadow[1]));
 		}
 		c->CSSetShaderResources(kLLFSlot, 3, llf);
 		if (shadowedPass)
 			c->CSSetShaderResources(kLocalShadowSlot, 2, localShadow);
-		c->CSSetShaderResources(kContactSlot, 1, &contact);
 		c->CSSetShaderResources(kERAOSlot, 1, &erao);
 		ID3D11Buffer* lite = SharedData::LiteCB();
 		c->CSSetConstantBuffers(13, 1, &lite);
@@ -342,12 +337,11 @@ public:
 		ID3D11UnorderedAccessView* nullUavs[6]{};
 		c->CSSetShaderResources(0, static_cast<UINT>(std::size(nullSrvs)), nullSrvs);
 		c->CSSetShaderResources(kLLFSlot, 3, nullSrvs);  // outside StateBackup's CS t0-t17
-		c->CSSetShaderResources(kContactSlot, 1, nullSrvs);
 		c->CSSetShaderResources(kERAOSlot, 1, nullSrvs);
 		if (shadowedPass)
 			c->CSSetShaderResources(kLocalShadowSlot, 2, nullSrvs);
 		c->CSSetUnorderedAccessViews(0, 6, nullUavs, nullptr);
-		for (auto* v : { llf[0], llf[1], llf[2], contact, erao, localShadow[0], localShadow[1], sceneDepth })
+		for (auto* v : { llf[0], llf[1], llf[2], erao, localShadow[0], localShadow[1], sceneDepth })
 			if (v)
 				v->Release();
 		albedoForDebug = a_in.albedo;

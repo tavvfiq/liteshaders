@@ -114,7 +114,7 @@
     RDEF), so the check can only run in game; a failure keeps vanilla and logs the reason once.
 27. **Settings: classesVersion 2.** ImageSpace was saved as false while unsupported; older files ignore that one
     value so the new default (on) applies once. Saved files from 0.4.0 keep the user's choice.
-28. **Contact shadows run in Feature::Prepass and are applied forward** (src/Features/ScreenSpaceShadows.cpp,
+28. **Contact shadows run in Feature::Prepass and are applied forward** (REMOVED 0.27.7, see 75) (src/Features/ScreenSpaceShadows.cpp,
     tools/patches/40-sss-forward.patch). CS computes them at the same point (PrepassPasses -> PostPrepass) from the
     z-prepass depth copy, but applies them in its deferred composite (forward CS only uses them on hair). The patch
     enables the deferred block in the forward Lighting PS (LS_SSS_FORWARD), weighted by a depth match against the
@@ -185,6 +185,7 @@
 39. **ER AO + contact shadows replace the CS ports at runtime**, applied per rig light (ER FC_SsaoWeight idea), not
     as a final multiply. CS SSGI / ScreenSpaceShadows stay in the tree (patches 30/40) and stand down while the ER
     versions run; removal after in-game confirmation. Own sun march, not the Bend sweep. docs/ER_AO_SHADOWS_DESIGN.md.
+    ER AO + ER contact shadows USER-CONFIRMED 2026-12-04; CS contact shadows removed in 0.27.7 (75), SSGI kept (75).
 40. **ER fog off by default** until water fog is suppressed and ER Atmosphere is coordinated; it runs only with
     Linear Lighting + the ISSAOComposite replacement (the place vanilla fog is dropped).
 
@@ -345,3 +346,11 @@
     replica misbehaves.
 74. **Measurement hooks leave with the feature they measured (0.27.6).** The instancing probe outlived instancing by
     two releases while still installing an engine thunk; a probe whose decision is made is deleted in the same cleanup.
+75. **CS contact shadows removed, CS SSGI kept (0.27.7).** User confirmed ER AO + ER contact shadows in game
+    (2026-12-04), which was DECISIONS 39's removal condition. Gone: ScreenSpaceShadows.cpp (+ Bend CPU dispatch),
+    SharedData t45, the Deferred Lights t45 input (bit 1 now unused), patch 40 and the hunks of patches 50 / 92 that
+    only touched its forward block (re-sync verified against bottled-shaders 61f728aab5a7). The CS ScreenSpaceShadows
+    HLSL stays in package/Shaders: it is synced CS content and compiles out without SCREEN_SPACE_SHADOWS. Lost with it:
+    contact shadows on distant trees (ER contact shadows cover Lighting + RunGrass only); they were already off
+    whenever ER contact shadows ran. SSGI stays: it is the only indirect-light (bounce) source, it hosts the
+    BlendedDecals call site Terrain Blending uses, and the user asked about an ER-style GI before deciding.

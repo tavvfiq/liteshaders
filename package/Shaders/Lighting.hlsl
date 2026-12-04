@@ -2934,29 +2934,18 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	}
 #	endif
 
-#	if defined(SCREEN_SPACE_SHADOWS) && (defined(DEFERRED) || defined(LS_SSS_FORWARD))
+#	if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
 	if (!SharedData::InInterior) {
-#		if !defined(DEFERRED)
-		// LiteShaders forward: the contact-shadow texture holds the z-prepass surface; a fragment that is not
-		// that surface (alpha blended, not in the prepass) keeps its shadow (same test as the hair path below)
-		const float sssSceneDepth = SharedData::GetScreenDepth(SharedData::DepthTexture.Load(int3(input.Position.xy, 0)).x);
-		const float sssFragmentDepth = SharedData::GetScreenDepth(input.Position.z);
-		// reflections / non-world views do not draw the main view: the texture is not theirs. Nor first person
-		// (FrameParams.y 0, 0.23.5): its depth is in the first-person range, the texture holds the world behind the hands
-		const float sssSurfaceMatch = (inWorld && !inReflection && FrameBuffer::FrameParams.y != 0) ? saturate(1.0 - abs(sssFragmentDepth - sssSceneDepth) / max(0.02 * sssSceneDepth, 1.0)) : 0.0;
-#		else
-		const float sssSurfaceMatch = 1.0;
-#		endif
 #		if defined(TRUE_PBR)
 		if (thinSurfaceNormals) {
 			float faceLightAngle = dot(thinSurfaceFaceNormal, DirLightDirection);
-			dirDetailedShadow *= lerp(1.0, ScreenSpaceShadows::GetThinSurfaceScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise, faceLightAngle), sssSurfaceMatch);
-			float2 screenSpaceShadows = lerp(1.0.xx, ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise), sssSurfaceMatch);
+			dirDetailedShadow *= ScreenSpaceShadows::GetThinSurfaceScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise, faceLightAngle);
+			float2 screenSpaceShadows = ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise);
 			dirTransmissionContactShadow = faceLightAngle >= 0.0 ? screenSpaceShadows.x : screenSpaceShadows.y;
 		} else
 #		endif
 		{
-			float2 screenSpaceShadows = lerp(1.0.xx, ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise), sssSurfaceMatch);
+			float2 screenSpaceShadows = ScreenSpaceShadows::GetScreenSpaceShadows(input.Position.xyz, screenUV, screenNoise);
 #		if defined(SKINNED) || defined(SKIN) || defined(HAIR)
 			screenSpaceShadows.x = lerp(1.0, screenSpaceShadows.x, saturate(4.0 * dirLightAngle));
 #		endif
@@ -2967,7 +2956,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	}
 #	endif
 
-#	if defined(SCREEN_SPACE_SHADOWS) && !defined(DEFERRED) && defined(HAIR) && !defined(LS_SSS_FORWARD)
+#	if defined(SCREEN_SPACE_SHADOWS) && !defined(DEFERRED) && defined(HAIR)
 	if (!SharedData::InInterior && dirLightAngle > 0.0) {
 		const float sceneDepth = SharedData::GetScreenDepth(SharedData::DepthTexture.Load(int3(input.Position.xy, 0)).x);
 		const float fragmentDepth = SharedData::GetScreenDepth(input.Position.z);
