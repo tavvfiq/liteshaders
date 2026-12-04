@@ -235,7 +235,7 @@ namespace
 			{ "TerrainBlending", 3 }, { "TerrainHelper", 3 }, { "LandscapeSeams", 3 }, { "LODBlending", 3 }, { "HorizonFix", 3 },
 			{ "GrassCollision", 3 },
 			{ "ERAtmosphere", 4 }, { "ERVolumetricFog", 4 }, { "VolumetricLighting", 4 }, { "ERLightShafts", 4 }, { "HeatHaze", 4 },
-			{ "ERTonemap", 5 }, { "ERTemporalAA", 5 }, { "DLSS", 5 }, { "ERAntiAliasing", 5 }, { "ERSharpen", 5 },
+			{ "ERTonemap", 5 }, { "ERTemporalAA", 5 }, { "DLSS", 5 }, { "FrameGeneration", 5 }, { "ERAntiAliasing", 5 }, { "ERSharpen", 5 },
 			{ "GrassOptimizations", 6 }, { "HiZOcclusion", 6 },
 		};
 		for (const auto& [id, group] : table)

@@ -8,6 +8,7 @@
 #include "D3D.h"
 #include "Feature.h"
 #include "Features/DLSS.h"
+#include "Features/FrameGeneration.h"
 #include "Features/ERGIVolume.h"
 #include "Features/ReverseZ.h"
 #include "PerfOverlay.h"
@@ -277,6 +278,7 @@ namespace DebugQuery
 				Out("  llf [frames]   log the LLF light list and local shadow cache every frame");
 				Out("  gi   ER GI Volume status, inputs, volume origin, lights / rooms seen");
 				Out("  dlss   NVIDIA DLSS status: NGX, DLAA feature size / flags / preset, evaluates, loaded nvngx_dlss.dll");
+				Out("  fg     NVIDIA Frame Generation status: startup decision, Streamline, proxy memory, hooked import");
 				Out("  perf   perf overlay window: frame time and main-thread stage segments (overlay must be visible)");
 				Out("  prof [frames]   CPU time of LiteShaders' own code in the per-draw / per-object hooks");
 			} else if (cmd == "features") {
@@ -356,6 +358,9 @@ namespace DebugQuery
 					Out(std::move(l));
 			} else if (cmd == "dlss") {
 				for (auto& l : NvDLSS::DebugLines())
+					Out(std::move(l));
+			} else if (cmd == "fg") {
+				for (auto& l : NvFrameGen::DebugLines())
 					Out(std::move(l));
 			} else if (cmd == "screenshot") {
 				Capture c{ "present", false, -1, "screenshot" };
