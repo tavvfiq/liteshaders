@@ -385,3 +385,19 @@
     and G-SYNC queries answer on D3D11 (the G-SYNC answer stays advisory beside the manual choice); NGX init succeeds
     with no DLSS DLL reachable, so availability is read from `SuperSampling_Available`, and NGX also searches the exe
     folder (Skyrim root), so the plugin logs which nvngx_dlss.dll it loaded.
+79. **TemporalHost: ER Temporal AA owns the temporal plumbing, a resolver may own the resolve (0.29.0).** DLSS does not
+    hook the engine itself. ER TAA's Main::UpdateJitter / Main_PostProcessing / DrawInterfaceStart hooks run while ER TAA
+    is enabled or a resolver is registered (TemporalHost::SetResolver, set each frame by the DLSS FrameBoundary); at the
+    resolve site the resolver runs first and ER TAA's own resolve only when it is enabled and the resolver did not write
+    kMAIN. The resolver's history continuity is tracked apart from ER TAA's textures, and a resolver frame invalidates
+    ER TAA's history, so switching back never blends stale frames. DLSS inputs: kMAIN (HDR, before bloom), raw engine
+    depth + DepthInverted under Reverse-Z (D3D::DepthSRV is a forward mirror and is not used), kMOTION_VECTOR scaled
+    by the render size, jitter = engine projection offset in pixels negated (Bottled passes -jitter to Streamline);
+    the jitter / MV signs are unverified until the in-game motion-vector check. NGX starts lazily (first enabled
+    frame); DLAA output goes to an own texture in kMAIN's format and is copied back.
+80. **Reflex through NVAPI on D3D11 until the frame-generation proxy (0.29.0).** Phase 1 has no Streamline in the
+    process, so Reflex uses NvAPI_D3D_SetSleepMode / Sleep / SetLatencyMarker on the game's device (spike: all
+    NVAPI_OK). Sleep + SIMULATION_START at the input poll, SIMULATION_END + RENDERSUBMIT_START at Main::UpdateJitter,
+    RENDERSUBMIT_END + PRESENT_START / END around Present (render submission continues past the resolve). Runs only
+    while DLSS runs; a SetSleepMode failure turns Reflex off and leaves DLSS running. Phase 3 moves Reflex to
+    Streamline (DLSS-G requires SL Reflex). The G-SYNC query is advisory (the manual choice stays).

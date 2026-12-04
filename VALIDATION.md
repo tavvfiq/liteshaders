@@ -891,3 +891,16 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   test_er_gi_rooms 13/13, test_er_gi_math 11/11. No shader changed since 0.28.1's compile_test 5998/5998.
 - validate_release_tree PASS; LiteShaders-0.28.2.zip sha256
   f7ec100827af58a13bb79869c8565c016badeaaa03f1ca97d78d8220f369257e. In game: untested.
+
+## 0.29.0 (2026-12-04) - NVIDIA DLSS Phase 1 (DLAA + Reflex)
+- tools/nvspike REPORT.md (RTX 5070, driver 617.42): NGX D3D11 DLAA create + 120/120 evaluates (R24G8 and R32G8X24 +
+  DepthInverted); Streamline DLSS-G 2x/3x/4x presented 2/3/4 frames while NGX evaluated every frame (eUseDXGIFactoryProxy);
+  default SL DXGI mode segfaults at a D3D11 swap chain; NVAPI Reflex + G-SYNC calls NVAPI_OK; no DLL -> 0xBAD00004.
+- tests: test_fetch_nvidia 4/4, test_release_layout 3/3, test_dlss_math 8/8, test_er_gi_rooms 13/13, test_er_gi_math 11/11.
+- compile_test --only DLSS: DLSSEncodeCS cs_5_0 + DLSSDebug ps_5_0 2/2; check_cs_paths (now CompilePS + single-backslash
+  rule; RED 2 FAIL on "DLSS\DLSSEncodeCS.hlsl" before the fix) clean over all src. Full run not repeated: no replaced
+  shader changed since 0.28.1's 5998/5998.
+- xmake -y build ok, 0 warnings; fetch_nvidia --check gates the build (verified failing with a pinned file moved away).
+- DLL version resource 0.29.0.0. Release tree NVIDIA/nvngx_dlss.dll sha256 d00b5b0a...6123e = pin (Authenticode NVIDIA).
+- validate_release_tree PASS; LiteShaders-0.29.0.zip sha256
+  00d0548cd11e221af609ef68d92d84694b8dd01694f72392c6c131b8b26aed94 (405 files). In game: untested.

@@ -5,8 +5,8 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.28.2 (CURRENT.txt). ER GI Volume + review fixes + shader path fix (off by default, untested in game; branch er-gi-volume).
-Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
+**Version:** 0.29.0 (CURRENT.txt). NVIDIA DLSS Phase 1: DLAA via NGX + NVAPI Reflex (off by default, untested in
+game; branch dlss-phase1). Parent 0.28.2 (ER GI Volume, untested in game). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
 
 **Last known good:**
 - Whole build, user-confirmed: `releases/0.15.0/` (deferred main path, 2026-12-03). Oldest snapshot kept is 0.13.0;
@@ -34,7 +34,19 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. Install `releases/0.28.2/`, delete `ShaderCache\LiteShaders\` (Lighting / RunGrass changed).
+1. Install `releases/0.29.0/` (no shader-cache rebuild needed for 0.29.0; 0.28.x changed Lighting / RunGrass, so
+   delete `ShaderCache\LiteShaders\` if coming from 0.27.x). DLSS Phase 1 checks (plan Task 9), menu
+   Post-processing > NVIDIA DLSS, enable:
+   a. Log: `[DLSS] NVIDIA adapter`, `[DLSS] NGX ready`, `[DLSS] loaded ...\Shaders\LiteShaders\NVIDIA\nvngx_dlss.dll`
+      (a warning means another mod's nvngx_dlss.dll in the Skyrim folder won), `[DLSS] DLAA WxH ...`,
+      `[Reflex] NVAPI ready ... G-SYNC <state>`, `[Reflex] mode on`; no `[error]`. Debug query `dlss`.
+   b. Debug view "Motion vectors": third person, run and swing a weapon (character + blade coloured, still background
+      black), grass shows wind motion. Pan the camera with the view off: trails / smear = wrong jitter or MV sign
+      (DECISIONS 79), report it.
+   c. Ghosting A/B on the two user cases (character swing, running through grass): DLSS vs ER TAA vs Bottled DLAA.
+   d. Perf overlay: "DLSS" GPU ms (spike: ~0.7 ms at 1080p), VRAM line with DLSS off / on.
+   e. Reflex on vs off at the same FPS: feel, no stutter.
+   Results decide the Phase 2 (upscaling) plan.
 2. ER GI Volume (menu Lighting > Elden Ring GI Volume, enable; needs Light Limit Fix, sun bounce also Skylighting):
    debug view "GI only" in a torch-lit inn, a dungeon with rooms (no bounce behind a wall), Vyn at midday (shaded side
    of a house), carry a torch (bounce follows), walk 1000 units (no pop); perf overlay "ER GI Volume" <= 0.5 ms.

@@ -1,6 +1,26 @@
 LiteShaders changelog
 =====================
 
+0.29.0 (2026-12-04) - NEW: NVIDIA DLSS (DLAA) + Reflex (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.2. Branch dlss-phase1.
+  - Design docs/DLSS_FRAMEGEN_DESIGN.md (Phase 1 of 3), plan docs/superpowers/plans/2026-12-04-dlss-phase1.md.
+  - Menu Post-processing > NVIDIA DLSS: DLAA through NGX on the game's D3D11 device, replacing the temporal AA resolve
+    (ER Temporal AA keeps the jitter / motion-vector plumbing and hands its resolve to DLSS; ER TAA itself may stay
+    off). Model preset (Default = K, J, K, L, M). Reverse-Z depth passed as is (DepthInverted). Off by default.
+  - NVIDIA Reflex (off / on / on + boost, default on while DLSS runs) through NVAPI; G-SYNC state shown in the menu.
+  - Reactive mask from the engine TAA mask (particles / effects trust the current frame); debug views: motion
+    vectors (direction = hue, speed = brightness) and reactive mask, for the character / grass ghosting checks.
+  - Non-NVIDIA GPU, old driver or missing DLL: the feature disables itself with the reason in the menu and log;
+    ER TAA (if on) resolves again. DebugQuery "dlss" prints the state and which nvngx_dlss.dll loaded.
+  - Ships Shaders\LiteShaders\NVIDIA\nvngx_dlss.dll + DLSS-LICENSE.txt + NVAPI-LICENSE.txt. NVIDIA SDKs are fetched
+    by tools/fetch_nvidia.py, SHA-256 pinned (tools/nvidia_pins.json), never committed.
+  - tools/nvspike: standalone Step 0 diagnostic; REPORT.md (RTX 5070): DLSS-G needs D3D12; NGX D3D11 + Streamline
+    DLSS-G D3D12 run together only with eUseDXGIFactoryProxy (DECISIONS 78).
+  - tools/compile_test.py check_cs_paths also covers CompilePS and rejects single backslashes in shader paths.
+  - New shaders only (LiteShaders/DLSS/*); no replaced shader changed: no shader-cache rebuild needed.
+  Test in game: enable NVIDIA DLSS; log "[DLSS] NGX ready", "[DLSS] loaded ...nvngx_dlss.dll", "[Reflex] mode on";
+  Debug view "Motion vectors" while swinging a weapon and running through grass; compare ghosting with ER TAA.
+
 0.28.2 (2026-12-04) - FIX: ER GI Volume shaders not found
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.1.
   - User log 21:34:57: "shader: cannot open Data\Shaders\LiteShaders\LiteShaders\ERGI\ERGIInjectCS.hlsl". ERGIVolume

@@ -1,6 +1,6 @@
 # LiteShaders
 
-Version 0.28.2 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
+Version 0.29.0 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
 
 Personal-use, simpler Community-Shaders-style SKSE framework for Skyrim SE 1.5.97 / AE 1.6.x / AE 1.7.x.
 Derived from Community Shaders (Bottled Shaders fork) — hook sites, replica HLSL and descriptor
@@ -18,6 +18,10 @@ handling come from their research. GPL-3.0-or-later. Not for redistribution as a
   - **Elden Ring Materials**: skin scattering + dual-lobe spec + sheen, foliage translucency, grass gusts, optional GGX spec.
   - **Elden Ring GI Volume** (off by default): one bounce of torch / lamp light (Light Limit Fix lights) and of
     sunlight off the ground, from an L1 SH irradiance volume around the camera; rooms keep their bounce inside.
+- **NVIDIA DLSS** (off by default, NVIDIA RTX only): DLAA (DLSS at native resolution) in place of the temporal AA
+  resolve, through NVIDIA NGX on the game's D3D11 device, plus NVIDIA Reflex low latency and a G-SYNC readout.
+  Uses the ER Temporal AA jitter / motion-vector plumbing. `nvngx_dlss.dll` (DLSS SDK 310.9.16) ships in
+  `Shaders\LiteShaders\NVIDIA` with NVIDIA's licence; building needs `python -I tools/fetch_nvidia.py` first.
 - **ImGui menu** (End key): toggles, per-class replacement switches, shader status, feature settings, save/reload.
 - **Hot reload**: edit any `Data\Shaders\**\*.hlsl` while the menu is open; affected shaders recompile.
 

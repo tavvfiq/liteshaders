@@ -33,8 +33,9 @@ Rule: visible features are ER-style, clean-room; CS ports only as foundations (T
 5. [x] (0.10.2, off by default, untested; CS IBL kept, see DECISIONS 57) ER reflections: local probes + SSR (absorbs CS IBL; Skylighting removed unless the rig needs it).
 6. [~] ER camera: AA done (0.11.0, single-frame edge AA, DECISIONS 59, untested); DoF, motion blur open.
 7. [~] Performance + depth foundations (Bottled ports, 0.7.0, untested): Reverse-Z (off by default), Grass
-   Optimizations, HiZ occlusion culling, water cubemap throttle. Next: DLSS/Streamline upscaling (user's Bottled runs
-   DLSS Balanced; needs Reverse-Z and motion vectors confirmed first), then decide AA under step 6.
+   Optimizations, HiZ occlusion culling, water cubemap throttle. DLSS (docs/DLSS_FRAMEGEN_DESIGN.md): Phase 1 done
+   in 0.29.0 (DLAA via NGX on D3D11 + NVAPI Reflex, off by default, untested in game); Phase 2 DLSS upscaling
+   (dynamic resolution) and Phase 3 frame generation (D3D12 proxy + Streamline DLSS-G) plan after the in-game checks.
 7b. [x] (0.8.7, untested) Bottled terrain ports on user request: Terrain Blending, Landscape Seams, LOD Blending,
     Terrain Helper, Extended Materials, Horizon Fix (DECISIONS 52).
 7c. [x] (0.10.0, untested) Bottled Volumetric Lighting port (game god rays replaced; DECISIONS 55).
@@ -45,8 +46,8 @@ Open bugs: see STATE.md "Open bugs".
 1. In-game checks of the untested backlog and the open bugs (STATE.md "Open bugs" / "Next step"), log first.
 2. [x] GI decision: ER-style irradiance volume chosen (user 2026-12-04), built in 0.28.0 (off by default, untested;
    DECISIONS 76-77). Next for it: in-game checks (STATE.md), then spec phase 2 (G-buffer ground colour, particles).
-3. DLSS/Streamline (roadmap 7): first give ER AO / contact shadows and Volumetric Lighting dynamic-resolution handling
-   (Volumetric Lighting assumes full screen today; check ER AO).
+3. DLSS (roadmap 7): Phase 1 in 0.29.0; in-game checks (STATE.md), then the Phase 2 plan (upscaling: give ER AO /
+   contact shadows and Volumetric Lighting dynamic-resolution handling first).
 4. Shadow Limit Fix (roadmap 1c), after LLF is confirmed.
 5. Grass on SE/AE 1.6: CS BindLegacyGrassPerGeometryToPixelShader hook.
 6. ImageSpace replacement (CS name->descriptor table + legacy constant-layout hooks) if wanted.
