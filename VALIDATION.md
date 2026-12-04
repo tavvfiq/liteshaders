@@ -947,3 +947,17 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   signature was verified" for every SL plugin).
 - DLL version resource 0.30.0.0. validate_release_tree (skyrim-ship-gate script) PASS. LiteShaders-0.30.0.zip sha256
   df005d92a89ddbff944329f6e2430a547bd2a18550cde1d8f65da5686c257440 (414 files). In game: untested.
+
+## 0.30.1 (2026-12-05) - frame generation review fixes
+- Whole-branch review (fresh reviewer, opus): 0 Critical, 2 Important, 12 Minor. RED -> GREEN: test_framegen_wiring
+  12/17 -> 17/17 (test_reflex_on_while_mode_on, test_bad_status_needs_sustained_run, test_state_changes_logged,
+  test_depth_srv_unbinds_om, test_present_without_backbuffer_safe).
+- Review Important 2 (flip chain then legacy chain on the same HWND): fgharness --fail-at now creates the game's D3D11
+  DISCARD chain on the same window after the failed Create and presents 10 frames: PASS at sl-load, d3d11, d3d12,
+  swapchain, interop on the unchanged Create order (no code change; DECISIONS 85).
+- Suite: test_framegen_math 9/9, test_framegen_wiring 17/17, test_dlss_math 9/9, test_dlss_wiring 4/4, test_fetch_nvidia 6/6,
+  test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11. xmake -y ok, 0 warnings. fgharness PASS;
+  --dlssg 2x/3x/4x presented 2/3/4 (one earlier run presented 1 at every mode with the harness window unfocused,
+  DLSS-G's focus rule; rerun with focus PASS).
+- DLL version resource 0.30.1.0; NVIDIA files = pins. validate_release_tree PASS; LiteShaders-0.30.1.zip sha256
+  09387c24eb5c18dbdcca58e6fa51d5950601b8fccbd48c388b0f7ce4528e61aa (414 files). In game: untested.

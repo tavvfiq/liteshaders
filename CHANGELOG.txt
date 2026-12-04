@@ -1,6 +1,20 @@
 LiteShaders changelog
 =====================
 
+0.30.1 (2026-12-05) - Frame generation review fixes (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.0. Whole-branch review (fresh reviewer, opus):
+  0 Critical, 2 Important, 12 Minor; fixed: Reflex / status rule, plus 3 re-graded (crash, depth, logging).
+  - Reflex stays on while a frame generation mode is chosen, menus included, so the first frame after closing a menu
+    already carries Reflex; a DLSS-G status error must last 60 running frames (was 3) before the feature fails, and
+    the count restarts outside running. Before, one inventory close could plausibly disable it for the session.
+  - Depth input: the output-merger targets are unbound before the depth copy (a still-bound kMAIN depth target made
+    D3D11 drop the depth SRV: zero depth to DLSS-G).
+  - The proxy Present no longer records a copy from a missing backbuffer after a failed resize (crash).
+  - Every frame-generation state change is logged ("[FrameGeneration] state ...").
+  - fgharness --fail-at: after the failed Create, the game's own D3D11 DISCARD chain is created on the same window and
+    presents (the reviewer's flip-then-blt concern; passes at every stage).
+  Install: copy releases/0.30.1/LiteShaders over the previous install. No shader change.
+
 0.30.0 (2026-12-05) - NEW: NVIDIA Frame Generation (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.1. Branch dlss-phase3.
   - Design docs/DLSS_FRAMEGEN_DESIGN.md (Phase 3 + update), plan docs/superpowers/plans/2026-12-05-dlss-phase3-framegen.md.

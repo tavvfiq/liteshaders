@@ -305,7 +305,8 @@ public:
 			refreshHz = D3D::swapChain && SUCCEEDED(D3D::swapChain->GetDesc(&d)) ? RefreshHz(d.OutputWindow) : 0;
 			logger::info("[{}] display refresh {} Hz", Id(), refreshHz);
 		}
-		Reflex::Request(Reflex::kFrameGen, generating ? 1 : 0);
+		// Reflex stays on while a mode is chosen (menus included): the first frame after a menu must already carry Reflex
+		Reflex::Request(Reflex::kFrameGen, mode && !failed ? 1 : 0);
 		Reflex::SetFrameLimitUs(FrameLimitUs(refreshHz, generating ? mode : 0));
 
 		CheckVram();
@@ -314,11 +315,16 @@ public:
 				RefreshEstimate();  // the options just applied are the running ones
 			caps = FrameGen::DLSSG::Query(false);
 			badFrames = caps.valid && caps.status ? badFrames + 1 : 0;
-			if (badFrames >= 3) {
+			if (badFrames >= kBadStatusFrames) {
 				const std::string why = std::format("DLSS Frame Generation: {}", FrameGen::DLSSG::StatusText(caps.status));
 				FrameGen::DLSSG::SetOptions(0, 0.0f, width, height);
 				Fail(why);
 			}
+		} else
+			badFrames = 0;  // a status is only judged over a continuous running stretch
+		if (state != loggedState) {
+			logger::info("[{}] state {} ({}, mode {})", Id(), kStateText[static_cast<int>(state)], failed ? "failed" : "ok", kModeLabel[settings.mode]);
+			loggedState = state;
 		}
 	}
 
@@ -364,6 +370,7 @@ public:
 		auto*              c = D3D::context;
 		c->CopyResource(hudless.tex11.Get(), frame.texture);  // the finished frame, no HUD yet
 		c->CopyResource(motion.tex11.Get(), mv.texture);
+		c->OMSetRenderTargets(0, nullptr, nullptr);  // kMAIN may still be the bound depth target: D3D11 would null the SRV
 		depthCB.Update(c, { { width, height, 0, 0 } });
 		ID3D11Buffer*              cb = depthCB.Get();
 		ID3D11UnorderedAccessView* uav = depthUav.Get();
@@ -533,6 +540,9 @@ private:
 	FrameGen::DLSSG::State                            caps{};
 	int                                               prevMode = 0, badFrames = 0;
 	int                                               refreshHz = -1;  // -1 = not read yet
+	FgState                                           loggedState = FgState::kOff;
+	// non-zero DLSS-G status this many running frames in a row fails the feature (~1 s: transients after menus / resizes pass)
+	static constexpr int                              kBadStatusFrames = 60;
 	bool                                              estimatePending = true;
 	double                                            estimateMB = 0.0;
 	bool                                              vramWarned = false;

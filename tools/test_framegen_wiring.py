@@ -30,6 +30,7 @@ MAIN = read("main.cpp")
 TAA = read("Features/ERTemporalAA.cpp")
 REFLEX = read("Reflex.cpp")
 DLSS = read("Features/DLSS.cpp")
+PROXY = read("FrameGen/Proxy.cpp")
 
 
 def test_iat_hook_only_when_enabled():
@@ -123,6 +124,43 @@ def test_warning_never_changes_settings():
     b = body(FG, "void CheckVram()")
     assert "VramWarning(" in b, "CheckVram does not use the vram_warning rule"
     assert "settings." not in b and "enabled" not in b and "SetOptions(" not in b, "VRAM warning changes settings"
+
+
+# ---- final review fixes (0.30.0 whole-branch review) ----
+def test_reflex_on_while_mode_on():
+    # review I1: Reflex off in a paused menu made the first resumed frame report "Reflex not running"
+    b = body(FG, "void FrameBoundary() override")
+    assert "Reflex::Request(Reflex::kFrameGen, generating" not in b, "Reflex requested only while generating"
+    assert "Reflex::Request(Reflex::kFrameGen, mode" in b, "Reflex not requested from the chosen mode"
+
+
+def test_bad_status_needs_sustained_run():
+    # review I1: a transient DLSS-G status must not fail the feature; the count restarts outside running
+    b = body(FG, "void FrameBoundary() override")
+    assert "badFrames = 0" in b, "badFrames not reset outside running"
+    import re
+    m = re.search(r"kBadStatusFrames\s*=\s*(\d+)", FG)
+    assert m and int(m.group(1)) >= 60, "fail threshold missing or below 60 frames"
+    assert "badFrames >= kBadStatusFrames" in b, "threshold constant not used"
+
+
+def test_state_changes_logged():
+    # build rule: every key state change in the log
+    b = body(FG, "void FrameBoundary() override")
+    assert "loggedState" in b and "kStateText" in b and "logger::info" in b, "state changes not logged"
+
+
+def test_depth_srv_unbinds_om():
+    # review: kMAIN may still be bound as the depth target; D3D11 then nulls the depth SRV (zero depth to DLSS-G)
+    b = body(FG, "void CaptureInputs()")
+    assert "OMSetRenderTargets(0, nullptr, nullptr)" in b, "OM not unbound before reading depth"
+    assert b.index("OMSetRenderTargets(0, nullptr, nullptr)") < b.index("CSSetShaderResources(0, 1, &depthSrv)"), "unbind after the SRV bind"
+
+
+def test_present_without_backbuffer_safe():
+    # review minor 1 (crash): a failed resize leaves no shared backbuffer; Present must not record on null
+    b = body(PROXY, "HRESULT SwapChainProxy::Present(")
+    assert "!g->shared12" in b and b.index("!g->shared12") < b.index("CopyResource("), "Present copies from a null backbuffer"
 
 
 if __name__ == "__main__":

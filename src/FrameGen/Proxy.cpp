@@ -192,6 +192,8 @@ namespace FrameGen::Proxy
 		{
 			if (a_flags & DXGI_PRESENT_TEST)
 				return g->chain->Present(0, DXGI_PRESENT_TEST);
+			if (!g->shared12)  // a failed resize left no backbuffer: show the last frame, never record on null
+				return g->chain->Present(a_sync, 0);
 			const UINT64 ready = ++g->fenceValue;
 			if (FAILED(g->ctx11->Signal(g->fence11.Get(), ready)) || FAILED(g->queue->Wait(g->fence12.Get(), ready)))
 				return DXGI_ERROR_DEVICE_REMOVED;

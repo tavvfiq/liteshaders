@@ -229,6 +229,19 @@ int main(int argc, char** argv)
 		Check(FrameGen::Proxy::LastError().find(failAt) != std::string::npos, "LastError names the failed stage");
 		Check(!FrameGen::Proxy::Active(), "no proxy active after a failed Create");
 		Check(!sc && !dev && !ctx, "no out pointer written after a failed Create");
+		// what the IAT hook does next: the game's original call, legacy DISCARD chain, on the same window
+		const HRESULT fb = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, d.flags, nullptr, 0, D3D11_SDK_VERSION, &d.swapChain,
+			&sc, &dev, &fl, &ctx);
+		Check(SUCCEEDED(fb) && sc, "fallback D3D11 swap chain created on the same window");
+		if (sc) {
+			for (int i = 0; i < 10; ++i)
+				Check(SUCCEEDED(sc->Present(0, 0)), "fallback chain presents");
+			sc->Release();
+		}
+		if (ctx)
+			ctx->Release();
+		if (dev)
+			dev->Release();
 		std::printf("LastError: %s\n%s\n", FrameGen::Proxy::LastError().c_str(), g_fail ? "RESULT FAIL" : "RESULT PASS");
 		return g_fail ? 1 : 0;
 	}

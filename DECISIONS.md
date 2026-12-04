@@ -429,4 +429,9 @@
     came from VRAM pressure, so LiteShaders reports DLSS-G's own estimate (eRequestVRAMEstimate, only on enable / mode
     change / resize: NVIDIA calls it too expensive per frame) and the proxy's bytes, and warns (menu, overlay, one log
     line per episode) when DXGI usage exceeds the process budget, clearing below 95 %. It never changes a setting.
+85. **Frame generation review fixes (0.30.1).** Supersedes the 3-frame rule in 83: Reflex is requested while a frame
+    generation mode is chosen (not only while generating), and a non-zero DLSS-G status fails the feature only after
+    60 consecutive running frames; outside running the count restarts. A failed proxy Create falling back to the
+    game's legacy DISCARD chain on the same window was checked in fgharness at every stage (works on RTX 5070 / 617.42),
+    so the flip chain stays where it is in Create. Present without a shared backbuffer presents the last frame.
 
