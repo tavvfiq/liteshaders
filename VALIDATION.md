@@ -922,3 +922,7 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   (nvngx_dlss.dll not loaded); 23:59 access violation through a garbage pointer on a physics thread (37308, not the
   render thread 28080), CrashLogger output truncated. Physical RAM 29.8 / 31.4 GB at crash time.
 - Not yet checked: motion-vector debug view, camera-pan smear (jitter / MV signs), ghosting A/B, perf-overlay DLSS ms.
+- ER GI Volume in the same 0.29.1 session (first run since the 0.28.2 path fix): setup ok (static 128x128x64 @ 32,
+  moving 64x64x32 @ 64; 24 + 3 MB), "volumes created", status active / point lights only by area. One warning 23:51:19:
+  room '' OBB centre 1070,-3232,2042 size 598,558,598 did not match the engine room test (portal-strict lights get no
+  GI bounce there). Look, cost and tuning not reported yet.
