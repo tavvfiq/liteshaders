@@ -1,6 +1,31 @@
 LiteShaders changelog
 =====================
 
+0.30.0 (2026-12-05) - NEW: NVIDIA Frame Generation (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.1. Branch dlss-phase3.
+  - Design docs/DLSS_FRAMEGEN_DESIGN.md (Phase 3 + update), plan docs/superpowers/plans/2026-12-05-dlss-phase3-framegen.md.
+  - Menu Post-processing > NVIDIA Frame Generation: DLSS Frame Generation through Streamline 2.14.16. Modes Off / 2x /
+    3x / 4x / Dynamic (only those the GPU and driver offer). A startup switch: when enabled in the saved settings the
+    game's D3D11CreateDeviceAndSwapChain import is hooked and the game gets a D3D11 device plus a proxy swap chain;
+    every Present copies the frame into a D3D12 flip swap chain that DLSS-G presents on. Exclusive fullscreen, a
+    non-NVIDIA GPU or no DLSS-G support: plain D3D11 swap chain, reason in the menu. Turning it on / off applies at
+    the next game start.
+  - Inputs captured before the HUD (MenuManager::DrawInterfaceStart): the frame (hudless colour), the ER TAA motion
+    vectors, the raw engine depth (FGDepthCS -> R32F; Reverse-Z flagged), camera constants from the PerFrame matrices.
+    Needs ER Temporal AA or NVIDIA DLSS on (their plumbing renders the motion vectors); menu says so otherwise.
+  - Reflex moves to Streamline while the proxy runs (DLSS-G requires it); DLSS and frame generation each request a
+    mode, the highest wins. Real frames capped at refresh / multiplier (144 Hz: 2x 13889 us); Dynamic uncapped.
+    VSync forced on while frame generation runs. Menus / loading screens suspend it (memory kept); Off frees it.
+  - Menu / overlay: frames shown per game frame, DLSS-G VRAM estimate + proxy memory, over-budget warning (warn only,
+    one log line per episode). DebugQuery "fg" (state) and "fg dump" (hudless / depth / motion inputs as .dds).
+  - Ships sl.interposer / sl.common / sl.dlss_g / sl.reflex / sl.pcl / nvngx_dlssg.dll + Streamline and Reflex licences
+    in Shaders\LiteShaders\NVIDIA (pinned per file in tools/nvidia_pins.json). Streamline loads only when the
+    feature is enabled, after its NVIDIA signature is verified.
+  - tools/fgharness (no game): proxy present / resize / refcounts, forced failure at each creation stage, DLSS-G
+    2x/3x/4x presenting 2/3/4 frames. Tests: test_framegen_math (9), test_framegen_wiring (12).
+  Not checked in game. Install: copy releases/0.30.0/LiteShaders over the previous install. No replaced shader
+  changed (no shader-cache rebuild).
+
 0.29.1 (2026-12-04) - DLSS review fixes (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.0. Whole-branch review (fresh reviewer): 4 Important fixed.
   - DLSS no longer sits at "ready" doing nothing when the ER Temporal AA plumbing cannot run (ER TAA failed, its hooks

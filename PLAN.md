@@ -34,8 +34,9 @@ Rule: visible features are ER-style, clean-room; CS ports only as foundations (T
 6. [~] ER camera: AA done (0.11.0, single-frame edge AA, DECISIONS 59, untested); DoF, motion blur open.
 7. [~] Performance + depth foundations (Bottled ports, 0.7.0, untested): Reverse-Z (off by default), Grass
    Optimizations, HiZ occlusion culling, water cubemap throttle. DLSS (docs/DLSS_FRAMEGEN_DESIGN.md): Phase 1 done
-   in 0.29.0 (DLAA via NGX on D3D11 + NVAPI Reflex, off by default, untested in game); Phase 2 DLSS upscaling
-   (dynamic resolution) and Phase 3 frame generation (D3D12 proxy + Streamline DLSS-G) plan after the in-game checks.
+   in 0.29.0 (DLAA via NGX on D3D11 + NVAPI Reflex, off by default; runs in game); Phase 3 frame generation in
+   0.30.0 (D3D12 proxy + Streamline DLSS-G + SL Reflex, off by default, untested in game); Phase 2 DLSS upscaling
+   (dynamic resolution) plans after the in-game checks.
 7b. [x] (0.8.7, untested) Bottled terrain ports on user request: Terrain Blending, Landscape Seams, LOD Blending,
     Terrain Helper, Extended Materials, Horizon Fix (DECISIONS 52).
 7c. [x] (0.10.0, untested) Bottled Volumetric Lighting port (game god rays replaced; DECISIONS 55).

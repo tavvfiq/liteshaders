@@ -407,3 +407,26 @@
     whether the vanilla TAA resolve must stay off: a frame nothing resolved keeps taaEnabled and vanilla TAA resolves it.
     DLSS runs (resolver, Reflex) only while TemporalHost::Available() and shows the reason otherwise. The four rules are
     pinned by tools/test_dlss_wiring.py (source structure: the glue cannot run outside the game).
+82. **Frame generation through a D3D12 proxy swap chain (0.30.0).** DLSS-G is D3D12/Vulkan only (spike fact 1), so
+    when the feature is enabled at startup, SKSE::PatchIAT replaces the game's D3D11CreateDeviceAndSwapChain: the game
+    gets a system-d3d11 device and a proxy IDXGISwapChain whose backbuffer is a D3D11 texture shared (NT handle) with
+    D3D12; each Present signals a shared fence, a D3D12 queue copies the frame into a 3-buffer FLIP_DISCARD swap chain
+    created through Streamline's interposer factory, and D3D11 waits for that work (Bottled DX12SwapChain order).
+    Streamline flags: eUseDXGIFactoryProxy (spike R1: SL's default DXGI patching breaks the D3D11 chain),
+    eUseFrameBasedResourceTagging, eDisableCLStateTracking; no OTA. slSetD3DDevice must follow D3D12CreateDevice
+    before any queue is created (else SL's hooks run without a device). DLSS-G does not generate while the window
+    lacks focus (alt-tab pauses it). QueryInterface for IDXGISwapChain1+ is refused (the proxy implements v0 only).
+    Every creation failure unwinds to the original D3D11 call. Inputs (hudless colour, motion vectors, R32F depth) are
+    captured at MenuManager::DrawInterfaceStart through TemporalHost, so frame generation reuses the ER TAA plumbing.
+83. **Frame-generation pacing (0.30.0).** Reflex moves to Streamline under the proxy (DLSS-G reports
+    eFailReflexNotDetectedAtRuntime otherwise); Reflex::Request(source, mode) takes the highest request (DLSS setting;
+    1 while frame generation runs). Real frames are capped through Reflex frameLimitUs at refresh / multiplier (no VRR
+    margin); Dynamic is uncapped (NVIDIA: Dynamic MFG is designed for the Reflex limiter, frameLimitUs 0 lets it pick).
+    SyncInterval is forced to 1 while frame generation runs and DLSS-G reports app VSync support (user choice (a));
+    NVCPL settings still override. Paused menus / loading screens set mode off with eRetainResourcesWhenOff; only the
+    user's Off frees DLSS-G memory. Three consecutive non-zero DLSS-G status frames fail the feature with the reason.
+84. **VRAM: measure and warn only (0.30.0, user decision).** The stutter the user saw with Bottled's frame generation
+    came from VRAM pressure, so LiteShaders reports DLSS-G's own estimate (eRequestVRAMEstimate, only on enable / mode
+    change / resize: NVIDIA calls it too expensive per frame) and the proxy's bytes, and warns (menu, overlay, one log
+    line per episode) when DXGI usage exceeds the process budget, clearing below 95 %. It never changes a setting.
+

@@ -928,3 +928,22 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   GI bounce there). Look, cost and tuning not reported yet.
 - User 2026-12-05: "tested DLSS and it works fine"; motion-vector debug view: character and weapon coloured, background
   black when still and coloured while the camera moves (camera motion), as expected. Grass wind not reported.
+
+## 0.30.0 (2026-12-05) - NVIDIA Frame Generation (branch dlss-phase3)
+- Suite: test_framegen_math 9/9, test_framegen_wiring 12/12, test_dlss_math 9/9, test_dlss_wiring 4/4, test_fetch_nvidia 6/6,
+  test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11; compile_test --only FrameGen 1/1 (+ path
+  check: RED "FGDepthCS.hlsl does not exist" before the file), --only DLSS 2/2. xmake -y ok, 0 warnings.
+- tools/fgharness (no game, RTX 5070, driver 617.42): proxy create / 300 frames / ResizeBuffers 1600x900 + 100 frames /
+  GetBuffer refcount / IDXGISwapChain1 refused / GetDevice: PASS; --fail-at sl-load, d3d11, d3d12, swapchain, interop:
+  E_FAIL, stage named, nothing written: PASS; --dlssg: 2x / 3x / 4x presented 2 / 3 / 4, status ok, 0 tag / constant /
+  Present failures, DLSS-G VRAM estimate 127 / 131 / 136 MB at 1280x720; Dynamic status ok (presented 1: harness renders
+  above refresh). Output recorded in tools/fgharness/README.md.
+- Found with Streamline's verbose log while getting --dlssg to generate: SL hooks fire without a device if a queue is
+  created before slSetD3DDevice (fixed: set right after D3D12CreateDevice); DLSS-G stays at 1 frame for an unfocused
+  window ("DLSS-G disabled: window not focused").
+- Streamline pins: the 8 shipped files (6 DLLs + 2 licences) hashed inside the pinned zip and byte-compared with the zip
+  entries; release tree NVIDIA files = pins (stale_nvidia == []). Authenticode via PowerShell unavailable on this
+  machine; sl::security::verifyEmbeddedSignature checks sl.interposer.dll at load (harness: "signed by NVIDIA and the
+  signature was verified" for every SL plugin).
+- DLL version resource 0.30.0.0. validate_release_tree (skyrim-ship-gate script) PASS. LiteShaders-0.30.0.zip sha256
+  df005d92a89ddbff944329f6e2430a547bd2a18550cde1d8f65da5686c257440 (414 files). In game: untested.
