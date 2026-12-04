@@ -42,7 +42,7 @@ target("LiteShaders")
         description = "Personal Community-Shaders-style shader framework (derived from Community Shaders, GPL-3.0)"
     })
     add_packages("imgui", "microsoft-detours", "nlohmann_json")
-    add_syslinks("d3d11", "d3dcompiler", "dxgi", "dxguid", "user32")
+    add_syslinks("d3d11", "d3d12", "d3dcompiler", "dxgi", "dxguid", "user32", "wintrust", "crypt32")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
     add_cxflags("cl::/bigobj")
     set_pcxxheader("src/PCH.h")
@@ -82,6 +82,14 @@ target("LiteShaders")
         os.cp(path.join(tp, "dlss", "bin", "nvngx_dlss.dll"), nv)
         os.cp(path.join(tp, "dlss", "LICENSE.txt"), path.join(nv, "DLSS-LICENSE.txt"))
         os.cp(path.join(tp, "nvapi", "License.txt"), path.join(nv, "NVAPI-LICENSE.txt"))
+        -- Streamline runtime for frame generation (0.30.0): interposer, core, DLSS-G, Reflex, PCL + NVIDIA's DLSS-G DLL.
+        -- Streamline's own nvngx_dlss.dll is NOT shipped: the DLSS SDK copy above is the one NGX loads.
+        local slbin = path.join(tp, "streamline", "sdk", "bin", "x64")
+        for _, f in ipairs({"sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"}) do
+            os.cp(path.join(slbin, f), nv)
+        end
+        os.cp(path.join(tp, "streamline", "sdk", "license.txt"), path.join(nv, "STREAMLINE-LICENSE.txt"))
+        os.cp(path.join(slbin, "reflex.license.txt"), path.join(nv, "REFLEX-LICENSE.txt"))
         print("dist -> %s", dist)
     end)
 target_end()

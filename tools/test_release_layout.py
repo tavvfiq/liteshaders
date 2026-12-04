@@ -30,6 +30,21 @@ def test_layout_passes_with_nvngx():
         assert pr.layout_problems(tree) == ([], [])
 
 
+def test_streamline_runtime_required():
+    # frame generation (0.30.0) ships Streamline's interposer + DLSS-G runtime beside nvngx_dlss.dll
+    with tempfile.TemporaryDirectory() as d:
+        tree = pathlib.Path(d) / "LiteShaders"
+        for r in pr.REQUIRED:
+            if not r.endswith("sl.interposer.dll"):
+                (tree / r).parent.mkdir(parents=True, exist_ok=True)
+                (tree / r).write_bytes(b"x")
+        missing, _ = pr.layout_problems(tree)
+        assert missing == ["Shaders/LiteShaders/NVIDIA/sl.interposer.dll"], missing
+    for f in ("sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll",
+              "STREAMLINE-LICENSE.txt", "REFLEX-LICENSE.txt"):
+        assert "Shaders/LiteShaders/NVIDIA/" + f in sr.NVIDIA, f
+
+
 def test_stale_flags_changed_nvidia_dll():
     pinned = ROOT / "third_party" / "nvidia" / "dlss" / "bin" / "nvngx_dlss.dll"
     with tempfile.TemporaryDirectory() as d:
