@@ -1,6 +1,26 @@
 LiteShaders changelog
 =====================
 
+0.28.0 (2026-12-04) - NEW: ER GI Volume (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.7.
+  - Spec docs/ER_GI_VOLUME_DESIGN.md, plan docs/superpowers/plans/2026-12-04-er-gi-volume.md (branch er-gi-volume).
+  - src/Features/ERGIVolume.cpp ("Elden Ring GI Volume", menu group Lighting): camera-centred toroidal volumes, L1 SH
+    per colour (RGBA16F): static 128x128x64 @ 32 units (1/UpdateSlices of the planes re-updated per frame, blend 0.5;
+    newly scrolled-in cells written at once; cleared on load / teleport / new interior or worldspace) and moving-light
+    64x64x32 @ 64 units (16 nearest moving lights, rebuilt every frame).
+  - Point bounce from Light Limit Fix lights (ERGIInjectCS / ERGIDynamicCS): up to 256 static lights by brightness,
+    LLF local shadow cache respected, portal-strict lights only inside their own rooms (room boxes verified against the
+    engine's room test; unverified = those lights give no bounce, logged once).
+  - Sun ground bounce outdoors (LS_ERGI_SUN): 8 ground samples per cell from the Skylighting zenith height map, sun
+    cascades for visibility, GroundAlbedo. Needs Skylighting + a sun shadow capture; the menu says what is missing.
+  - Lighting / RunGrass PS (patch 93, LS_ER_GI): bounce added beside the ambient (ER AO through RigMisc.x), never into
+    MASKS.z; "Ambient replace" scales the vanilla ambient down where the bounce covers it. Debug views: GI only, point
+    only, sun only, volume slice. Main world only (no reflections, no first person).
+  - LLF exports world-space lights + verified room boxes (src/Features/LightLimitFixGI.h) and flags moving lights
+    (bit 6). Feature::PrepassOrder added (GI runs after LLF). SharedData t24-t29 + FlushLiteParams. Debug query `gi`.
+  - Perf overlay scope "ER GI Volume" (budget 0.5 ms). Shader cache rebuilds (Lighting / RunGrass changed; byte-
+    identical code without LS_ER_GI).
+
 0.27.7 (2026-12-04) - CS contact shadows removed (ER AO + ER contact shadows user-confirmed)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.6.
   - User 2026-12-04: ER AO and ER screen-space shadows work in game (DECISIONS 39 removal condition).

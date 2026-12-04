@@ -43,8 +43,8 @@ Open bugs: see STATE.md "Open bugs".
 
 ## Next (proposed)
 1. In-game checks of the untested backlog and the open bugs (STATE.md "Open bugs" / "Next step"), log first.
-2. GI decision (user asked about ER-style GI, 2026-12-04): keep CS SSGI (only bounce source; stands down with ER AO), let
-   it run indirect-light-only beside ER AO, or build an ER-style irradiance volume (DECISIONS 75).
+2. [x] GI decision: ER-style irradiance volume chosen (user 2026-12-04), built in 0.28.0 (off by default, untested;
+   DECISIONS 76-77). Next for it: in-game checks (STATE.md), then spec phase 2 (G-buffer ground colour, particles).
 3. DLSS/Streamline (roadmap 7): first give ER AO / contact shadows and Volumetric Lighting dynamic-resolution handling
    (Volumetric Lighting assumes full screen today; check ER AO).
 4. Shadow Limit Fix (roadmap 1c), after LLF is confirmed.

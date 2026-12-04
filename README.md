@@ -1,6 +1,6 @@
 # LiteShaders
 
-Version 0.27.7 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
+Version 0.28.0 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
 
 Personal-use, simpler Community-Shaders-style SKSE framework for Skyrim SE 1.5.97 / AE 1.6.x / AE 1.7.x.
 Derived from Community Shaders (Bottled Shaders fork) — hook sites, replica HLSL and descriptor
@@ -16,6 +16,8 @@ handling come from their research. GPL-3.0-or-later. Not for redistribution as a
   - **Elden Ring Light Shafts**: sky-masked radial blur toward the sun.
   - **Elden Ring Atmosphere**: height fog / aerial perspective with a sun scattering lobe.
   - **Elden Ring Materials**: skin scattering + dual-lobe spec + sheen, foliage translucency, grass gusts, optional GGX spec.
+  - **Elden Ring GI Volume** (off by default): one bounce of torch / lamp light (Light Limit Fix lights) and of
+    sunlight off the ground, from an L1 SH irradiance volume around the camera; rooms keep their bounce inside.
 - **ImGui menu** (End key): toggles, per-class replacement switches, shader status, feature settings, save/reload.
 - **Hot reload**: edit any `Data\Shaders\**\*.hlsl` while the menu is open; affected shaders recompile.
 

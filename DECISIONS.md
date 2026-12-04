@@ -362,3 +362,13 @@
     `trilinear_taps`), the way Skylighting reads its probe array. Off / failed / no input: a 1x1x1 zero texture sits in
     all six slots. b13 368..431 holds the GI parameters; the feature uploads b13 right after its Prepass
     (`SharedData::FlushLiteParams`) because the eye offset must match this frame's camera, not last frame's.
+77. **ER GI Volume engine data and update rules (0.28.0).** Room boxes come from BSMultiBoundRoom -> BSMultiBoundOBB /
+    AABB, whose size convention (half or full extent) and matrix orientation are undocumented: each frame every
+    candidate (size or size / 2, rotation or its transpose) is tested against the engine's own QPointWithin (+-0.95
+    inside, +-1.05 outside on every axis) and only a match is used; any unmatched room makes all portal-strict lights
+    skip the bounce (user 2026-12-04: no bounce rather than a leak through a wall). The room test runs inline in the
+    inject pass (no room-mask volume to keep in step with the scroll). Moving lights (moved > 1 unit within 30 frames,
+    or under an actor) go to a small volume rebuilt every frame instead of the time-sliced one. The volume clears on a
+    loading screen, a teleport (> half the volume), a new interior or worldspace; exterior cell crossings keep it.
+    Point and sun colours pass Color::PointLight / DirectionalLight with ENABLE_LL as the Lighting PS, so the bounce
+    is in the colour space it is added to.

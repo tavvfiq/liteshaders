@@ -851,3 +851,23 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Release tree vs 0.27.6: same file list; DLL, Lighting.hlsl, ERDeferredLights.hlsli, ERDeferredLightsCS.hlsl differ.
 - validate_release_tree PASS; LiteShaders-0.27.7.zip sha256
   a5bfeea55ed1c1e030ffa8076560abd557b1c1adc8e2f0584a0123d3ac6580a1. In game: untested.
+
+## 0.28.0 (2026-12-04) - ER GI Volume
+- Evidence level: tool-validated. NOT run in game (feature off by default).
+- Python references: tools/test_er_gi_math.py 11/11, tools/test_er_gi_rooms.py 12/12 (SH project/eval, falloff,
+  toroidal addressing, edge fade, trilinear taps, scroll / exposed slab / teleport clear, settings sanitize, input
+  bits, room box size + rotation verification, room cap, moving-light hysteresis, portal-strict gating, 256-light cap,
+  16 moving lights, update rule, point injection, sun ground bounce).
+- PS slot audit (fxc /Fc over every compile_test PS permutation): t24-t29 free in all replaced classes; all 16
+  samplers used in Lighting / RunGrass (DECISIONS 76).
+- compile_test 5998/5998 (ERGIInjectCS x4, ERGIDynamicCS x2, Lighting / RunGrass LS_ER_GI sets) + check_gi_slots
+  (t24-t29 bound with LS_ER_GI: 0 failures with patch 93, 5 without).
+- Patch 93: scratch re-sync from bottled-shaders 61f728aab5a7 reproduces Lighting.hlsl / RunGrass.hlsl (CRLF only);
+  fxc /Fc of 5 Lighting / RunGrass permutations without LS_ER_GI identical before and after the patch.
+- xmake -y build ok, no new warnings; DLL version resource 0.28.0.
+- Release tree vs 0.27.7: +4 files (Shaders/LiteShaders/ERGI/*); DLL, Lighting.hlsl, RunGrass.hlsl, LiteParams.hlsli differ.
+- validate_release_tree PASS; LiteShaders-0.28.0.zip sha256
+  7b892bdfbcda929a40a2b062a70b4fc852db311ab6718e2f1e1ce5cdae93c9ec. In game: untested.
+- Not verified: room-box size / rotation convention (checked at runtime against QPointWithin; log warns if no match),
+  GPU cost (budget 0.5 ms, perf overlay "ER GI Volume"), visual look / tuning, typed UAV load support on the user GPU
+  (checked at startup; feature fails with a reason if missing).
