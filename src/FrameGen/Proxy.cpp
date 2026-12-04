@@ -350,6 +350,10 @@ namespace FrameGen::Proxy
 			hr = dxgiDev->GetAdapter(&adapter11);
 		if (SUCCEEDED(hr))
 			hr = SL::CreateD3D12Device(adapter11.Get(), IID_PPV_ARGS(&g->dev12));
+		// slSetD3DDevice before ANY other call on the device: a queue / list created first runs SL's hooks with no device
+		// ("hook is activated without device being created") and DLSS-G then presents without generating (fgharness --dlssg)
+		if (SUCCEEDED(hr) && !SL::SetDevice(g->dev12.Get()))
+			hr = E_FAIL;
 		D3D12_COMMAND_QUEUE_DESC qd{};
 		qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
 		if (SUCCEEDED(hr))
@@ -361,9 +365,7 @@ namespace FrameGen::Proxy
 			if (SUCCEEDED(hr))
 				g->list[i]->Close();
 		}
-		if (SUCCEEDED(hr) && !SL::SetDevice(g->dev12.Get()))
-			hr = E_FAIL;
-		if (SUCCEEDED(hr))  // interposer factory only after slSetD3DDevice (else SL logs "hook activated without device")
+		if (SUCCEEDED(hr))  // interposer factory after slSetD3DDevice too
 			hr = SL::CreateFactory(IID_PPV_ARGS(&factory));
 		if (!Stage("d3d12", SUCCEEDED(hr), std::format("D3D12 device / queue through Streamline failed: {:#x}", static_cast<std::uint32_t>(hr))))
 			return fail();

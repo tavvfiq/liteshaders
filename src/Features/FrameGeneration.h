@@ -6,4 +6,6 @@ namespace NvFrameGen
 {
 	void                     InstallStartupHook();  // SKSEPluginLoad, after Feature::LoadAll (settings decide)
 	std::vector<std::string> DebugLines();          // DebugQuery "fg"
+	// DebugQuery "fg dump": the shared hudless colour, depth and motion-vector inputs (D3D11 side)
+	std::vector<std::pair<std::string, ID3D11Texture2D*>> DumpTargets();
 }

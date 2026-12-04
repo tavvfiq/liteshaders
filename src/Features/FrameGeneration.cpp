@@ -8,11 +8,24 @@
 // the proxy fails) it calls the original with the original arguments, so the game always gets a working D3D11 chain.
 // Hooks.cpp then detours Present / ResizeBuffers on whatever D3D::swapChain is, so the proxy carries every existing
 // per-frame hook. Turning the feature on or off in the menu applies at the next game start.
+//
+// Per frame (Task 5): at MenuManager::DrawInterfaceStart (before the HUD; ER TAA calls the TemporalHost callback when
+// its plumbing resolved the frame) the backbuffer is copied as the hudless colour, kMOTION_VECTOR copied, the raw engine
+// depth converted to R32F (FGDepthCS) - all into D3D11 textures shared with D3D12 - and the camera constants set. At
+// Present, FrameBoundary picks the DLSS-G mode (tools/test_framegen_math.py fg_state / dlssg_options / free_on_transition)
+// and the proxy's present hook tags the three inputs and applies the VSync rule (sync_interval) before DLSS-G presents.
 #include "Features/FrameGeneration.h"
 
+#include "D3D.h"
 #include "Feature.h"
+#include "FrameGen/DLSSG.h"
 #include "FrameGen/Proxy.h"
 #include "FrameGen/Streamline.h"
+#include "Features/ReverseZ.h"
+#include "PerfOverlay.h"
+#include "PostProcess.h"
+#include "SharedData.h"
+#include "TemporalHost.h"
 
 #include <imgui.h>
 
@@ -20,6 +33,47 @@ namespace
 {
 	// settings index -> name (tools/test_framegen_math.py MODES)
 	constexpr const char* kModeNames = "Off\0" "2x\0" "3x\0" "4x\0" "Dynamic\0";
+	constexpr const char* kModeLabel[] = { "Off", "2x", "3x", "4x", "Dynamic" };
+
+	// ---- rules mirrored by tools/test_framegen_math.py ----
+	enum class FgState
+	{
+		kOff,
+		kFailed,
+		kSuspended,
+		kNeedsTaa,
+		kRunning
+	};
+	constexpr const char* kStateText[] = { "off", "failed", "suspended (menu / loading)", "needs ER Temporal AA or DLSS (motion vectors)", "running" };
+
+	// tools/test_framegen_math.py fg_state
+	FgState State(int a_mode, bool a_proxy, bool a_plumbing, bool a_paused, bool a_loading, bool a_failed)
+	{
+		if (a_mode == 0 || !a_proxy)
+			return FgState::kOff;
+		if (a_failed)
+			return FgState::kFailed;
+		if (a_paused || a_loading)
+			return FgState::kSuspended;
+		return a_plumbing ? FgState::kRunning : FgState::kNeedsTaa;
+	}
+
+	// tools/test_framegen_math.py free_on_transition
+	bool FreeOnTransition(int a_prev, int a_next) { return a_prev != 0 && a_next == 0; }
+
+	// FGDepthCS constants
+	struct DepthParams
+	{
+		std::uint32_t size[4];  // w, h, pad
+	};
+
+	// row-major 4x4 transpose (engine PerFrame matrices -> Streamline's row-vector convention, Bottled .Transpose())
+	void Transpose(const float* a_in, float* a_out)
+	{
+		for (int r = 0; r < 4; ++r)
+			for (int c = 0; c < 4; ++c)
+				a_out[c * 4 + r] = a_in[r * 4 + c];
+	}
 
 	using CreateFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT,
 		const DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**, ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
@@ -136,19 +190,28 @@ public:
 	{
 		ImGui::TextWrapped("NVIDIA DLSS Frame Generation: the GPU draws extra frames between the game's own. RTX 40 series or "
 						   "newer, borderless / windowed only. Turning it on or off applies at the next game start (the game's "
-						   "swap chain is replaced while it starts).");
-		ImGui::Combo("Mode", &settings.mode, kModeNames);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("2x / 3x / 4x: frames shown per game frame. Dynamic: the driver picks the multiplier to reach the "
-							  "display's refresh rate. More generated frames = smoother motion, a little more input latency.");
+						   "swap chain is replaced while it starts). Needs ER Temporal AA or NVIDIA DLSS for motion vectors.");
+		DrawModeCombo();
 		ImGui::Text("Startup: %s", StartupText().c_str());
+		if (FrameGen::Proxy::Active()) {
+			ImGui::Text("State: %s", failed ? failReason.c_str() : kStateText[static_cast<int>(state)]);
+			if (state == FgState::kRunning)
+				ImGui::Text("Frames shown per game frame: %d", caps.presented);
+			ImGui::Text("VSync: %s", !caps.valid ? "unknown" : caps.vsyncOk ? "on while frame generation runs (DLSS-G paces it)" : "the game's setting");
+		}
 		if (GetModuleHandleW(L"SSEDisplayTweaks.dll"))
 			ImGui::TextWrapped("SSE Display Tweaks is loaded: set its EnableVSync and FramerateLimit off while frame generation "
 							   "runs (LiteShaders limits the frame rate through Reflex).");
 		Sanitize();
 	}
 
-	void DrawOverlayStats() override { ImGui::Text("Frame generation: %s", StartupText().c_str()); }
+	void DrawOverlayStats() override
+	{
+		if (!FrameGen::Proxy::Active())
+			ImGui::Text("Frame generation: %s", StartupText().c_str());
+		else
+			ImGui::Text("Frame generation: %s, %s, x%d", kModeLabel[settings.mode], kStateText[static_cast<int>(state)], caps.presented);
+	}
 
 	std::string StartupText() const
 	{
@@ -156,6 +219,236 @@ public:
 			return enabled ? "restart to apply (proxy starts with the game)" : "restart to apply (proxy stays until then)";
 		return g_startup;
 	}
+
+	// proxy only: shader, constant buffer, the two per-frame callbacks
+	void SetupResources() override
+	{
+		if (!FrameGen::Proxy::Active())
+			return;
+		depthCS = PostProcess::CompileCS("FrameGen\\FGDepthCS.hlsl");  // CompileCS prefixes Data\Shaders\LiteShaders
+		if (!depthCS)
+			throw std::runtime_error("FGDepthCS.hlsl failed to compile");
+		depthCB.Create(D3D::device);
+		FrameGen::Proxy::SetPresentHook([](ID3D12GraphicsCommandList* a_list, UINT& a_sync) { Feature::Registrar<FrameGeneration>::instance.OnPresent(a_list, a_sync); });
+		TemporalHost::SetInterfaceStart([] { Feature::Registrar<FrameGeneration>::instance.CaptureInputs(); });
+		caps = FrameGen::DLSSG::Query(false);
+	}
+
+	void OnResize() override { DropInputs(); }
+
+	// Present, before the proxy presents: choose the DLSS-G mode for this frame
+	void FrameBoundary() override
+	{
+		if (!FrameGen::Proxy::Active())
+			return;
+		const int mode = enabled ? settings.mode : 0;
+		auto*     ui = RE::UI::GetSingleton();
+		const bool paused = ui && ui->GameIsPaused();
+		const bool loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
+		state = State(mode, true, captured, paused, loading, failed);
+		if (FreeOnTransition(prevMode, mode))
+			FrameGen::DLSSG::Free();  // the user turned it off: give the memory back (menus keep it, eRetainResourcesWhenOff)
+		prevMode = mode;
+		if (width && height)
+			FrameGen::DLSSG::SetOptions(state == FgState::kRunning ? mode : 0, 0.0f, width, height);
+		FrameGen::DLSSG::NewFrame();  // next frame's token (Task 6 moves this to the Reflex frame start)
+
+		if (state == FgState::kRunning) {
+			caps = FrameGen::DLSSG::Query(false);
+			badFrames = caps.valid && caps.status ? badFrames + 1 : 0;
+			if (badFrames >= 3) {
+				const std::string why = std::format("DLSS Frame Generation: {}", FrameGen::DLSSG::StatusText(caps.status));
+				FrameGen::DLSSG::SetOptions(0, 0.0f, width, height);
+				Fail(why);
+			}
+		}
+	}
+
+	// failed: frame generation stays off, the proxy keeps presenting the game's frames
+	void FailedFrameBoundary() override
+	{
+		state = FgState::kFailed;
+		if (FrameGen::DLSSG::Running())
+			FrameGen::DLSSG::SetOptions(0, 0.0f, width, height);
+	}
+
+	// inside the proxy Present, on the D3D12 list that already holds the backbuffer copy
+	void OnPresent(ID3D12GraphicsCommandList* a_list, UINT& a_syncInterval)
+	{
+		const bool running = !failed && state == FgState::kRunning && captured && FrameGen::DLSSG::Running();
+		if (running)
+			FrameGen::DLSSG::Tag(a_list, depth.res12.Get(), motion.res12.Get(), hudless.res12.Get(), width, height);
+		captured = false;
+		if (running && caps.vsyncOk)
+			a_syncInterval = 1;  // tools/test_framegen_math.py sync_interval: DLSS-G paces generated frames under VSync
+	}
+
+	// MenuManager::DrawInterfaceStart (TemporalHost), before the HUD: copy the frame's inputs, set the camera constants
+	void CaptureInputs()
+	{
+		captured = false;
+		if (failed || !enabled || !FrameGen::Proxy::Active() || settings.mode == 0)
+			return;
+		const auto frame = D3D::GetTarget(RE::RENDER_TARGETS::kFRAMEBUFFER);
+		const auto mv = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
+		auto*      renderer = RE::BSGraphics::Renderer::GetSingleton();
+		auto*      depthSrv = d3d_cast<ID3D11ShaderResourceView>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
+		if (!frame.texture || !mv.texture || !depthSrv || !EnsureInputs(frame.texture, mv.texture))
+			return;
+		FrameGen::DLSSG::Camera cam{};
+		if (!BuildCamera(cam))
+			return;
+
+		PerfOverlay::Scope scope("Post", "FG inputs");
+		D3D::StateBackup   backup;
+		auto*              c = D3D::context;
+		c->CopyResource(hudless.tex11.Get(), frame.texture);  // the finished frame, no HUD yet
+		c->CopyResource(motion.tex11.Get(), mv.texture);
+		depthCB.Update(c, { { width, height, 0, 0 } });
+		ID3D11Buffer*              cb = depthCB.Get();
+		ID3D11UnorderedAccessView* uav = depthUav.Get();
+		c->CSSetShader(depthCS.Get(), nullptr, 0);
+		c->CSSetConstantBuffers(0, 1, &cb);
+		c->CSSetShaderResources(0, 1, &depthSrv);
+		c->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+		c->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
+		ID3D11ShaderResourceView*  noSrv = nullptr;
+		ID3D11UnorderedAccessView* noUav = nullptr;
+		c->CSSetShaderResources(0, 1, &noSrv);
+		c->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
+		captured = FrameGen::DLSSG::FrameConstants(cam);
+	}
+
+	// the three shared inputs are sized like the backbuffer; a resize drops them (the next capture recreates them)
+	void DropInputs()
+	{
+		for (auto* t : { &hudless, &depth, &motion }) {
+			if (t->tex11)
+				FrameGen::Proxy::ReleaseBytes(t->bytes);
+			*t = {};
+		}
+		depthUav.Reset();
+		width = height = 0;
+	}
+
+	std::vector<std::pair<std::string, ID3D11Texture2D*>> DumpTargets() const
+	{
+		return { { "hudless", hudless.tex11.Get() }, { "depth", depth.tex11.Get() }, { "motion", motion.tex11.Get() } };
+	}
+
+	std::vector<std::string> StateLines() const
+	{
+		return { std::format("  dlss-g: state {}, presented {}, status {:#x} ({}), max generated {}, dynamic {}, vsync {}, inputs {}x{}",
+			kStateText[static_cast<int>(state)], caps.presented, caps.status, FrameGen::DLSSG::StatusText(caps.status), caps.maxGen, caps.dynamicOk,
+			caps.vsyncOk, width, height) };
+	}
+
+private:
+	struct Shared
+	{
+		ComPtr<ID3D11Texture2D> tex11;
+		ComPtr<ID3D12Resource>  res12;
+		std::uint64_t           bytes = 0;
+	};
+
+	bool MakeShared(Shared& a_out, DXGI_FORMAT a_format, UINT a_bind, const char* a_name)
+	{
+		ComPtr<ID3D12Resource> r12;
+		ID3D11Texture2D*       t = FrameGen::Proxy::SharedTexture(a_format, width, height, a_bind, a_name, &r12);
+		if (!t)
+			return false;
+		a_out.tex11.Attach(t);
+		a_out.res12 = r12;
+		a_out.bytes = 4ull * width * height;
+		return true;
+	}
+
+	// hudless = the backbuffer's format, motion = kMOTION_VECTOR's (CopyResource needs identical formats), depth R32F
+	bool EnsureInputs(ID3D11Texture2D* a_frame, ID3D11Texture2D* a_motion)
+	{
+		D3D11_TEXTURE2D_DESC fd{}, md{};
+		a_frame->GetDesc(&fd);
+		a_motion->GetDesc(&md);
+		if (hudless.tex11 && fd.Width == width && fd.Height == height)
+			return true;
+		DropInputs();
+		if (md.Width != fd.Width || md.Height != fd.Height) {
+			Fail(std::format("motion vectors {}x{} differ from the frame {}x{}", md.Width, md.Height, fd.Width, fd.Height));
+			return false;
+		}
+		width = fd.Width;
+		height = fd.Height;
+		if (!MakeShared(hudless, fd.Format, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, "hudless") ||
+			!MakeShared(motion, md.Format, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, "motion vectors") ||
+			!MakeShared(depth, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, "depth") ||
+			FAILED(D3D::device->CreateUnorderedAccessView(depth.tex11.Get(), nullptr, &depthUav))) {
+			DropInputs();
+			Fail("frame generation input textures could not be created (see log)");
+			return false;
+		}
+		return true;
+	}
+
+	// camera from this frame's main-camera PerFrame (package/Shaders/Common/FrameBuffer.hlsli: CameraProjUnjittered c20,
+	// CameraViewInverse c28, CameraPosAdjust c40), as Bottled Streamline::CheckFrameConstants builds it
+	bool BuildCamera(FrameGen::DLSSG::Camera& a_cam) const
+	{
+		float proj[16], viewInv[16], pos[4], v[16];
+		if (!SharedData::PerFrameSnapshot(20 * 16, proj, sizeof(proj)) || !SharedData::PerFrameSnapshot(28 * 16, viewInv, sizeof(viewInv)) ||
+			!SharedData::PerFrameSnapshot(40 * 16, pos, sizeof(pos)))
+			return false;
+		Transpose(proj, a_cam.viewToClip);
+		Transpose(viewInv, v);
+		for (int i = 0; i < 3; ++i) {
+			a_cam.right[i] = v[i];
+			a_cam.up[i] = v[4 + i];
+			a_cam.fwd[i] = v[8 + i];
+			a_cam.pos[i] = pos[i];
+		}
+		// near / far from the projection (z' = z * A + B, w' = z): forward gives n = -B/A, f = B/(1-A); Reverse-Z swaps them
+		const float A = a_cam.viewToClip[10], B = a_cam.viewToClip[14];
+		if (A == 0.0f || A == 1.0f || a_cam.viewToClip[5] == 0.0f)
+			return false;
+		const float n1 = -B / A, n2 = B / (1.0f - A);
+		a_cam.nearZ = std::min(n1, n2);
+		a_cam.farZ = std::max(n1, n2);
+		a_cam.fovY = 2.0f * std::atan(1.0f / a_cam.viewToClip[5]);
+		a_cam.aspect = static_cast<float>(width) / static_cast<float>(height);
+		const auto f = TemporalHost::LastFrame();
+		a_cam.jitterX = -f.jitterX;  // Bottled Streamline.cpp:359
+		a_cam.jitterY = -f.jitterY;
+		a_cam.reset = f.reset;
+		a_cam.depthInverted = ReverseZ::Active();
+		return true;
+	}
+
+	void DrawModeCombo()
+	{
+		if (!caps.valid) {
+			ImGui::Combo("Mode", &settings.mode, kModeNames);
+		} else {
+			const auto offered = FrameGen::DLSSG::OfferedModes(caps.maxGen, caps.dynamicOk);
+			if (ImGui::BeginCombo("Mode", kModeLabel[settings.mode])) {
+				for (int m : offered)
+					if (ImGui::Selectable(kModeLabel[m], m == settings.mode))
+						settings.mode = m;
+				ImGui::EndCombo();
+			}
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("2x / 3x / 4x: frames shown per game frame. Dynamic: the driver picks the multiplier to reach the "
+							  "display's refresh rate. More generated frames = smoother motion, a little more input latency.");
+	}
+
+	Shared                                            hudless, depth, motion;
+	ComPtr<ID3D11UnorderedAccessView>                 depthUav;
+	ComPtr<ID3D11ComputeShader>                       depthCS;
+	PostProcess::ConstantBuffer<DepthParams>          depthCB;
+	UINT                                              width = 0, height = 0;
+	bool                                              captured = false;  // this frame's inputs + constants are set
+	FgState                                           state = FgState::kOff;
+	FrameGen::DLSSG::State                            caps{};
+	int                                               prevMode = 0, badFrames = 0;
 };
 
 static Feature::Registrar<FrameGeneration> reg;
@@ -201,5 +494,12 @@ std::vector<std::string> NvFrameGen::DebugLines()
 		FrameGen::Proxy::BytesCreated() / 1048576.0, FrameGen::Proxy::LastError()));
 	if (!g_originalModule.empty())
 		out.push_back("  original D3D11CreateDeviceAndSwapChain: " + g_originalModule);
+	for (auto& l : self.StateLines())
+		out.push_back(std::move(l));
 	return out;
+}
+
+std::vector<std::pair<std::string, ID3D11Texture2D*>> NvFrameGen::DumpTargets()
+{
+	return Self().DumpTargets();
 }

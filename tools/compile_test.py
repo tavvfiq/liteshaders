@@ -513,6 +513,7 @@ CS_CASES = {
     "LiteShaders/ERGI/ERGIDynamicCS.hlsl": [["COMPUTESHADER"] + l for l in ([], ["ENABLE_LL"])],
     "LightLimitFix/ClusterBuildingCS.hlsl": [[]],  # LightLimitFix.cpp, no defines
     "LiteShaders/DLSS/DLSSEncodeCS.hlsl": [[]],  # DLSS.cpp reactive mask, no defines
+    "LiteShaders/FrameGen/FGDepthCS.hlsl": [[]],  # FrameGeneration.cpp depth input (raw engine depth -> R32F), no defines
     # Deferred.cpp composite: COMPUTESHADER (Bottled Util::CompileShader), ENABLE_LL under Linear Lighting, TERRAIN_BLENDING
     # when the depth view is R32_FLOAT (Reverse-Z mirror); never REVERSE_Z (forward depth + PerFrame); LS_SSGI while SSGI runs
     # and DYNAMIC_CUBEMAPS while Dynamic Cubemaps is on

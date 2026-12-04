@@ -22,4 +22,15 @@ namespace TemporalHost
 	bool ResolverActive();                       // a resolver is set and the plumbing is running
 	bool Available();                            // the plumbing can run (ER TAA hooks in, not failed, post-processing on)
 	std::string WhyUnavailable();                // menu text when !Available()
+
+	// NVIDIA Frame Generation (Features/FrameGeneration.cpp) reads the plumbing's motion vectors and depth before the HUD
+	using InterfaceFn = void (*)();
+	void SetInterfaceStart(InterfaceFn a_fn);  // called at MenuManager::DrawInterfaceStart when the plumbing ran this frame
+	bool PlumbingRan();                        // this frame was resolved with the plumbing on (motion vectors are this frame's)
+	struct Frame
+	{
+		float jitterX, jitterY;  // this frame's jitter in render pixels (tools/test_dlss_math.py jitter_px)
+		bool  reset;             // history not continuous this frame
+	};
+	Frame LastFrame();
 }

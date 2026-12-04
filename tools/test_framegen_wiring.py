@@ -27,6 +27,7 @@ def read(rel):
 
 FG = read("Features/FrameGeneration.cpp")
 MAIN = read("main.cpp")
+TAA = read("Features/ERTemporalAA.cpp")
 
 
 def test_iat_hook_only_when_enabled():
@@ -49,6 +50,39 @@ def test_startup_hook_after_loadall():
     b = body(MAIN, "SKSEPluginLoad(")
     assert "NvFrameGen::InstallStartupHook()" in b, "InstallStartupHook not called from SKSEPluginLoad"
     assert b.index("Feature::LoadAll()") < b.index("NvFrameGen::InstallStartupHook()"), "hook installed before settings load"
+
+
+def test_inputs_captured_before_hud():
+    # the hudless copy must happen at interface start, before the engine draws the HUD (the original call)
+    b = body(TAA, "void MenuManagerDrawInterfaceStart::thunk(")
+    assert "g_interfaceStart" in b, "ER TAA interface start does not call the frame-generation callback"
+    assert b.index("g_interfaceStart") < b.index("func(a1)"), "callback runs after the original (HUD already drawn)"
+    cap = body(FG, "void CaptureInputs()")
+    assert "CopyResource(" in cap, "capture does not copy the frame"
+
+
+def test_inputs_follow_resize():
+    # the shared inputs are sized like the backbuffer: a resize drops them so the next capture recreates them
+    assert "DropInputs()" in body(FG, "void OnResize() override"), "OnResize keeps stale inputs"
+    d = body(FG, "void DropInputs()")
+    for name in ("hudless", "depth", "motion"):
+        assert name in d, f"DropInputs does not drop {name}"
+
+
+def test_vsync_rule_applied():
+    # tools/test_framegen_math.py sync_interval: forced 1 only while running and DLSS-G supports app VSync
+    b = body(FG, "void OnPresent(")
+    assert b.count("a_syncInterval =") == 1, "sync interval written more than once"
+    i = b.index("a_syncInterval = 1")
+    guard = b[max(0, i - 160):i]
+    assert "running" in guard and "vsyncOk" in guard, "sync interval forced without the running && vsyncOk guard"
+
+
+def test_free_only_on_user_off():
+    # tools/test_framegen_math.py free_on_transition: paused menus keep DLSS-G memory (eRetainResourcesWhenOff)
+    assert FG.count("DLSSG::Free()") == 1, "DLSSG::Free called from more than one place"
+    i = FG.index("DLSSG::Free()")
+    assert "FreeOnTransition(" in FG[max(0, i - 200):i], "Free not guarded by FreeOnTransition"
 
 
 if __name__ == "__main__":
