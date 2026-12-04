@@ -163,6 +163,16 @@ def test_present_without_backbuffer_safe():
     assert "!g->shared12" in b and b.index("!g->shared12") < b.index("CopyResource("), "Present copies from a null backbuffer"
 
 
+def test_capture_misses_named():
+    # 0.30.1 in game: state stuck at needs-taa with ER TAA + DLSS running and nothing in the log saying why
+    b = body(FG, "void CaptureInputs()")
+    returns = b.count("return;")
+    assert returns >= 5 and b.count("captureMiss =") >= returns, "a CaptureInputs exit does not name its reason"
+    fb = body(FG, "void FrameBoundary() override")
+    assert "captureMiss" in fb and "loggedMiss" in fb, "capture miss reason not logged from FrameBoundary"
+    assert "captureMiss" in body(FG, "std::vector<std::string> StateLines() const"), "fg query does not show the miss reason"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

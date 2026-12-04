@@ -229,6 +229,8 @@ public:
 			ImGui::Text("State: %s", failed ? failReason.c_str() : kStateText[static_cast<int>(state)]);
 			if (state == FgState::kRunning)
 				ImGui::Text("Frames shown per game frame: %d", caps.presented);
+			else if (state == FgState::kNeedsTaa)
+				ImGui::Text("Inputs not captured: %s", captureMiss);
 			ImGui::Text("Memory: DLSS-G ~%.0f MB (NVIDIA estimate), proxy %.0f MB", estimateMB, FrameGen::Proxy::BytesCreated() / 1048576.0);
 			if (vramWarned)
 				ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, "VRAM over budget: stutter likely. Lower texture sizes or the frame generation mode.");
@@ -322,6 +324,15 @@ public:
 			}
 		} else
 			badFrames = 0;  // a status is only judged over a continuous running stretch
+		// why the inputs were not captured (needs-taa): logged on change, shown in the menu and the fg query
+		if (state == FgState::kNeedsTaa && !captureCalled)
+			captureMiss = "capture not called: ER Temporal AA saw no resolve this frame before the HUD";
+		const char* miss = state == FgState::kNeedsTaa ? captureMiss : "";
+		if (miss != loggedMiss) {
+			if (*miss)
+				logger::info("[{}] inputs not captured: {}", Id(), miss);
+			loggedMiss = miss;
+		}
 		if (state != loggedState) {
 			logger::info("[{}] state {} ({}, mode {})", Id(), kStateText[static_cast<int>(state)], failed ? "failed" : "ok", kModeLabel[settings.mode]);
 			loggedState = state;
@@ -345,6 +356,7 @@ public:
 		if (running)
 			FrameGen::DLSSG::Tag(a_list, depth.res12.Get(), motion.res12.Get(), hudless.res12.Get(), width, height);
 		captured = false;
+		captureCalled = false;
 		if (running && caps.vsyncOk)
 			a_syncInterval = 1;  // tools/test_framegen_math.py sync_interval: DLSS-G paces generated frames under VSync
 	}
@@ -353,17 +365,36 @@ public:
 	void CaptureInputs()
 	{
 		captured = false;
-		if (failed || !enabled || !FrameGen::Proxy::Active() || settings.mode == 0)
+		captureCalled = true;
+		if (failed || !enabled || !FrameGen::Proxy::Active() || settings.mode == 0) {
+			captureMiss = "feature off or failed";
 			return;
+		}
 		const auto frame = D3D::GetTarget(RE::RENDER_TARGETS::kFRAMEBUFFER);
 		const auto mv = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
 		auto*      renderer = RE::BSGraphics::Renderer::GetSingleton();
 		auto*      depthSrv = d3d_cast<ID3D11ShaderResourceView>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
-		if (!frame.texture || !mv.texture || !depthSrv || !EnsureInputs(frame.texture, mv.texture))
+		if (!frame.texture || !mv.texture || !depthSrv) {
+			captureMiss = !frame.texture ? "engine kFRAMEBUFFER has no texture" : !mv.texture ? "engine kMOTION_VECTOR has no texture" : "engine main depth has no SRV";
 			return;
+		}
+		if (!EnsureInputs(frame.texture, mv.texture)) {
+			captureMiss = "input textures not created (see log)";
+			return;
+		}
 		FrameGen::DLSSG::Camera cam{};
-		if (!BuildCamera(cam))
+		if (!SharedData::CameraValidThisFrame()) {
+			captureMiss = "no main-camera PerFrame snapshot this frame";
 			return;
+		}
+		if (!BuildCamera(cam)) {
+			captureMiss = "camera projection unusable (near / far / FOV)";
+			return;
+		}
+		if (!FrameGen::DLSSG::Token()) {
+			captureMiss = "no Streamline frame token (Reflex::Sleep did not run)";
+			return;
+		}
 
 		PerfOverlay::Scope scope("Post", "FG inputs");
 		D3D::StateBackup   backup;
@@ -384,6 +415,7 @@ public:
 		c->CSSetShaderResources(0, 1, &noSrv);
 		c->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
 		captured = FrameGen::DLSSG::FrameConstants(cam);
+		captureMiss = captured ? "" : "slSetConstants refused the camera constants";
 	}
 
 	// the three shared inputs are sized like the backbuffer; a resize drops them (the next capture recreates them)
@@ -407,7 +439,8 @@ public:
 	{
 		return { std::format("  dlss-g: state {}, presented {}, status {:#x} ({}), max generated {}, dynamic {}, vsync {}, inputs {}x{}",
 			kStateText[static_cast<int>(state)], caps.presented, caps.status, FrameGen::DLSSG::StatusText(caps.status), caps.maxGen, caps.dynamicOk,
-			caps.vsyncOk, width, height) };
+			caps.vsyncOk, width, height),
+			std::format("  capture: {}", *captureMiss ? captureMiss : "ok") };
 	}
 
 private:
@@ -541,6 +574,9 @@ private:
 	int                                               prevMode = 0, badFrames = 0;
 	int                                               refreshHz = -1;  // -1 = not read yet
 	FgState                                           loggedState = FgState::kOff;
+	bool                                              captureCalled = false;
+	const char*                                       captureMiss = "";  // static strings only
+	const char*                                       loggedMiss = "";
 	// non-zero DLSS-G status this many running frames in a row fails the feature (~1 s: transients after menus / resizes pass)
 	static constexpr int                              kBadStatusFrames = 60;
 	bool                                              estimatePending = true;

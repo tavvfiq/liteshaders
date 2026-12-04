@@ -961,3 +961,11 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   DLSS-G's focus rule; rerun with focus PASS).
 - DLL version resource 0.30.1.0; NVIDIA files = pins. validate_release_tree PASS; LiteShaders-0.30.1.zip sha256
   09387c24eb5c18dbdcca58e6fa51d5950601b8fccbd48c388b0f7ce4528e61aa (414 files). In game: untested.
+
+## 0.30.1 in game + 0.30.2 (2026-12-05)
+- 0.30.1 log (user, 06:24-06:34, Reverse-Z on, ER TAA + DLSS DLAA on, FG 2x): Streamline loaded, IAT hook previous
+  target system d3d11, proxy active 2560x1440 (56.2 MB), Reflex Streamline backend on + boost, DLSS-G status ok (max
+  generated 5, dynamic, VSync), 144 Hz. State "suspended" in menus and "needs ER Temporal AA or DLSS" in the world;
+  0 "state running" lines: frame generation never generated. User: "feels not working".
+- 0.30.2: capture misses named (test_capture_misses_named RED -> GREEN, wiring 18/18). xmake -y ok, 0 warnings.
+  In game: pending (the reason line decides the fix).

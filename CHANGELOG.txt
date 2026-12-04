@@ -1,6 +1,15 @@
 LiteShaders changelog
 =====================
 
+0.30.2 (2026-12-05) - Frame generation: say why the inputs are not captured (diagnostic)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.1.
+  - 0.30.1 in game (log 06:24-06:34): proxy active, Streamline loaded, DLSS-G status ok (max 5, dynamic, VSync), ER TAA
+    active with DLSS DLAA resolving, but the state never reached "running": it stayed at "needs ER Temporal AA or DLSS"
+    in every world frame, so no frame was generated. The capture step had six silent exits.
+  - Every capture miss now has a reason: logged once per change ("[FrameGeneration] inputs not captured: <why>"),
+    shown in the menu under State and in DebugQuery "fg" ("capture: ..."). No behaviour change.
+  Install: copy releases/0.30.2/LiteShaders over the previous install. No shader change.
+
 0.30.1 (2026-12-05) - Frame generation review fixes (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.0. Whole-branch review (fresh reviewer, opus):
   0 Critical, 2 Important, 12 Minor; fixed: Reflex / status rule, plus 3 re-graded (crash, depth, logging).
