@@ -871,3 +871,14 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Not verified: room-box size / rotation convention (checked at runtime against QPointWithin; log warns if no match),
   GPU cost (budget 0.5 ms, perf overlay "ER GI Volume"), visual look / tuning, typed UAV load support on the user GPU
   (checked at startup; feature fails with a reason if missing).
+
+## 0.28.1 (2026-12-04) - ER GI Volume review fixes
+- Fresh whole-branch review (88192c3..d4a6b31): 0 Critical, 4 Important (all fixed), 7 Minor (deferred, CHANGELOG / STATE).
+- tools/test_er_gi_rooms.py 13/13 (new test_flicker_jitter_stays_static: failed before the anchor fix, passes after);
+  tools/test_er_gi_math.py 11/11.
+- LLF gate, moving-volume skip, deferred debug opt-out: build + compile only (no C++ / PS unit harness).
+- compile_test 5998/5998; check_gi_slots 0 failures; patch 93 re-sync from bottled-shaders 61f728aab5a7 reproduces
+  Lighting.hlsl / RunGrass.hlsl; fxc /Fc of 5 Lighting / RunGrass permutations without LS_ER_GI identical to pre-patch.
+- xmake -y build ok; DLL version resource 0.28.1. Release tree: same file list as 0.28.0.
+- validate_release_tree PASS; LiteShaders-0.28.1.zip sha256
+  0701c54739d42f83c57d9ba018c2de6e686389d1503e0ccc3bec1b95c7ce8fc0. In game: untested. PS cost unmeasured.

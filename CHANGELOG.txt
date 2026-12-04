@@ -1,6 +1,19 @@
 LiteShaders changelog
 =====================
 
+0.28.1 (2026-12-04) - ER GI Volume review fixes (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.28.0. Whole-branch review (fresh reviewer): 4 Important fixed.
+  - Moving-light detection: a light counts as moving when it leaves its anchor by more than 32 units (one cell), not
+    when it shifts > 1 unit in a frame. LIGH flicker movement jitters placed torches every frame, which put most
+    interior lights in the 16-light moving volume instead of the static one (tools/test_er_gi_rooms.py
+    test_flicker_jitter_stays_static).
+  - Light Limit Fix builds the GI inputs (motion tracking, room-box checks, bit 6) only while ER GI Volume is enabled:
+    no CPU cost and no "portal-strict lights get no GI bounce" warning with GI off.
+  - PS: the moving volume is read only while it holds a light (GIMisc.w); saves 24 Loads per pixel on most frames.
+  - Debug views on the deferred path: the debug pixel opts out of Deferred Lights and zeroes albedo + MASKS.z, so no
+    deferred light or composite ambient lands on the "GI only" picture.
+  - Lighting.hlsl changed (patch 93): shader cache rebuilds. Byte-identical code without LS_ER_GI (re-checked).
+
 0.28.0 (2026-12-04) - NEW: ER GI Volume (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.27.7.
   - Spec docs/ER_GI_VOLUME_DESIGN.md, plan docs/superpowers/plans/2026-12-04-er-gi-volume.md (branch er-gi-volume).

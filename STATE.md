@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.28.0 (CURRENT.txt). New ER GI Volume (off by default, untested in game; branch er-gi-volume).
+**Version:** 0.28.1 (CURRENT.txt). ER GI Volume + review fixes (off by default, untested in game; branch er-gi-volume).
 Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
 
 **Last known good:**
@@ -34,11 +34,13 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. Install `releases/0.28.0/`, delete `ShaderCache\LiteShaders\` (Lighting / RunGrass changed).
+1. Install `releases/0.28.1/`, delete `ShaderCache\LiteShaders\` (Lighting / RunGrass changed).
 2. ER GI Volume (menu Lighting > Elden Ring GI Volume, enable; needs Light Limit Fix, sun bounce also Skylighting):
    debug view "GI only" in a torch-lit inn, a dungeon with rooms (no bounce behind a wall), Vyn at midday (shaded side
    of a house), carry a torch (bounce follows), walk 1000 units (no pop); perf overlay "ER GI Volume" <= 0.5 ms.
-   Log: `[ERGIVolume]` lines (setup, volumes created, room box warning). Debug query `gi` prints the state.
+   Log: `[ERGIVolume]` lines (setup, volumes created, room box warning). Debug query `gi` prints the state: in a
+   static torch-lit inn "moving injected" should be ~0 (0.28.1 flicker fix); otherwise placed torches count as moving.
+   PS cost is not in the "ER GI Volume" scope: A/B total frame time with the feature on / off.
 3. Check the riverbank water / grey layer (0.27.5 fix) and first-person hands (0.25.1).
 4. Then performance: measure per-cascade cost, A/B Shadow Cascade Cadence, INI fShadowDistance 5000 after restart.
 
