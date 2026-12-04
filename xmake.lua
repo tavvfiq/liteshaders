@@ -69,3 +69,25 @@ target("LiteShaders")
         print("dist -> %s", dist)
     end)
 target_end()
+
+-- nvspike: THROWAWAY Step 0 diagnostic (docs/DLSS_FRAMEGEN_DESIGN.md section 11). Not built by default, never shipped.
+--   xmake build -y nvspike && build/windows/x64/releasedbg/nvspike.exe > tools/nvspike/REPORT.md
+-- Needs third_party/nvidia (python -I tools/fetch_nvidia.py).
+target("nvspike")
+    set_default(false)
+    set_kind("binary")
+    set_runtimes("MD")  -- nvsdk_ngx_d.lib is the /MD build
+    add_files("tools/nvspike/main.cpp")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "UNICODE", "_UNICODE")
+    add_includedirs("third_party/nvidia/dlss/include", "third_party/nvidia/nvapi", "third_party/nvidia/streamline/sdk/include")
+    add_linkdirs("third_party/nvidia/dlss/lib", "third_party/nvidia/nvapi/lib")
+    add_links("nvsdk_ngx_d", "nvapi64")
+    add_syslinks("d3d11", "d3d12", "dxgi", "dxguid", "user32", "wintrust", "crypt32", "advapi32")
+    after_build(function (target)
+        local dir = target:targetdir()
+        local sl = path.join(os.projectdir(), "third_party", "nvidia", "streamline", "sdk", "bin", "x64")
+        os.cp(path.join(sl, "*.dll"), dir)  -- sl.*.dll + nvngx_dlss(g).dll (Streamline's own copies)
+        os.cp(path.join(os.projectdir(), "third_party", "nvidia", "dlss", "bin", "nvngx_dlss.dll"), dir)  -- pinned DLSS SDK copy wins
+        os.mkdir(path.join(dir, "empty"))
+    end)
+target_end()

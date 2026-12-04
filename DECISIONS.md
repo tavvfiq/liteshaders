@@ -372,3 +372,16 @@
     loading screen, a teleport (> half the volume), a new interior or worldspace; exterior cell crossings keep it.
     Point and sun colours pass Color::PointLight / DirectionalLight with ENABLE_LL as the Lighting PS, so the bounce
     is in the colour space it is added to.
+78. **NVIDIA SDKs are fetched and pinned, never committed; Step 0 spike verdicts (2026-12-04, branch dlss-phase1).**
+    `tools/fetch_nvidia.py` downloads DLSS SDK v310.9.16, NVAPI R620 (commit 51e5aae4) and Streamline v2.14.16 into
+    git-ignored `third_party/nvidia/`, each file checked against its SHA-256 in `tools/nvidia_pins.json` (hashes made
+    2026-12-04 with `python -I tools/fetch_nvidia.py --pin`; Streamline zip matches GitHub's asset digest, nvngx_dlss.dll
+    is Authenticode-signed by NVIDIA Corporation). Downloads use curl.exe: this machine's Python 3.10 urllib fails
+    GitHub's certificate chain, and the pin, not the transport, is the trust anchor. `tools/nvspike/REPORT.md` (RTX 5070,
+    driver 617.42): DLSS-G is D3D12/Vulkan only (Phase 3 proxy stays); NGX DLAA on D3D11 and Streamline DLSS-G 2x/3x/4x
+    on D3D12 run together in one process (R1 pass) **only with** `PreferenceFlags::eUseDXGIFactoryProxy`, since SL's
+    default DXGI v-table patching crashes a later D3D11 swap chain; tagging needs `eUseFrameBasedResourceTagging`;
+    Reverse-Z R32G8X24 + DepthInverted is accepted (no depth copy, R7 pass); DLAA costs ~0.7 ms at 1080p; NVAPI Reflex
+    and G-SYNC queries answer on D3D11 (the G-SYNC answer stays advisory beside the manual choice); NGX init succeeds
+    with no DLSS DLL reachable, so availability is read from `SuperSampling_Available`, and NGX also searches the exe
+    folder (Skyrim root), so the plugin logs which nvngx_dlss.dll it loaded.

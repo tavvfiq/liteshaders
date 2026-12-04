@@ -77,6 +77,11 @@
       "sha256": "abdf5f66a692620538357d29fdf78e3e2a677ee8140b7a638962ecb766585e75"
     },
     {
+      "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/include/nvsdk_ngx_helpers_cuda.h",
+      "dest": "third_party/nvidia/dlss/include/nvsdk_ngx_helpers_cuda.h",
+      "sha256": "f2851a76107bdf4fbcb7b261f3c35573c312d8ecb4bc18fb02d9e2cec7705042"
+    },
+    {
       "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib",
       "dest": "third_party/nvidia/dlss/lib/nvsdk_ngx_d.lib",
       "sha256": "bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c"
