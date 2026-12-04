@@ -478,7 +478,8 @@ PS_CASES = {
     "LiteShaders/ERLightShafts.hlsl": [["PASS_MASK"], ["PASS_BLUR"], []],
     "LiteShaders/ERAtmosphere.hlsl": [[]],
     "LiteShaders/ERAntiAliasing.hlsl": [[]],
-    "LiteShaders/ERTemporalAA.hlsl": [[], ["ENTRY=DebugMain"]],  # ERTemporalAA.cpp: main (resolve), DebugMain (debug views)
+    "LiteShaders/ERTemporalAA.hlsl": [[], ["ENTRY=DebugMain"]],
+    "LiteShaders/DLSS/DLSSDebug.hlsl": [[]],  # DLSS.cpp debug views (motion vectors / reactive mask), no defines  # ERTemporalAA.cpp: main (resolve), DebugMain (debug views)
     "LiteShaders/ERSharpen.hlsl": [[]],
     "LiteShaders/ERFog/ERFogComposite.hlsl": [[]],  # ERVolumetricFog.cpp PostProcess::CompilePS, no defines
     "LiteShaders/ERReflections.hlsl": [[], ["ENTRY=TraceMain"]],  # ERReflections.cpp PostProcess::CompilePS: main (classic), TraceMain
@@ -511,6 +512,7 @@ CS_CASES = {
     "LiteShaders/ERGI/ERGIInjectCS.hlsl": [["COMPUTESHADER"] + l + s for l in ([], ["ENABLE_LL"]) for s in ([], ["LS_ERGI_SUN"])],
     "LiteShaders/ERGI/ERGIDynamicCS.hlsl": [["COMPUTESHADER"] + l for l in ([], ["ENABLE_LL"])],
     "LightLimitFix/ClusterBuildingCS.hlsl": [[]],  # LightLimitFix.cpp, no defines
+    "LiteShaders/DLSS/DLSSEncodeCS.hlsl": [[]],  # DLSS.cpp reactive mask, no defines
     # Deferred.cpp composite: COMPUTESHADER (Bottled Util::CompileShader), ENABLE_LL under Linear Lighting, TERRAIN_BLENDING
     # when the depth view is R32_FLOAT (Reverse-Z mirror); never REVERSE_Z (forward depth + PerFrame); LS_SSGI while SSGI runs
     # and DYNAMIC_CUBEMAPS while Dynamic Cubemaps is on
@@ -618,11 +620,15 @@ GI_SLOT_SETS = [("Lighting.hlsl", ["VC", "SPECULAR", "LS_ER_GI"]), ("Lighting.hl
 
 
 def check_cs_paths() -> list[str]:
-    """Every PostProcess::CompileCS("...") literal in src/ names a file under package/Shaders/LiteShaders (CompileCS
-    prefixes Data/Shaders/LiteShaders itself; 0.28.1 passed "LiteShaders/ERGI/..." = "cannot open" at runtime)."""
+    """Every PostProcess::CompileCS / CompilePS("...") literal in src/ names a file under package/Shaders/LiteShaders
+    (CompileCS prefixes Data/Shaders/LiteShaders itself; 0.28.1 passed "LiteShaders/ERGI/..." = "cannot open" at
+    runtime). A lone backslash is a C++ escape, not a separator ("DLSS<one backslash>DLSSEncodeCS" lost it, 0.29.0 review)."""
     out = []
     for cpp in sorted((ROOT / "src").rglob("*.cpp")):
-        for m in re.finditer(r'PostProcess::CompileCS\(\s*"([^"]+)"', cpp.read_text(errors="ignore")):
+        for m in re.finditer(r'PostProcess::Compile[CP]S\(\s*"([^"]+)"', cpp.read_text(errors="ignore")):
+            if "\\" in m.group(1).replace("\\\\", ""):
+                out.append(f"{cpp.relative_to(ROOT)}: \"{m.group(1)}\" has a single backslash (C++ escape); write \\\\")
+                continue
             rel = m.group(1).replace("\\\\", "/")
             if not (SHADERS / "LiteShaders" / rel).is_file():
                 out.append(f"{cpp.relative_to(ROOT)}: CompileCS(\"{m.group(1)}\") -> Data/Shaders/LiteShaders/{rel} does not exist")
