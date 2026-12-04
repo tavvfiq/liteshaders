@@ -14,6 +14,7 @@ from test_er_gi_math import Y0, Y1, eval_l1 as eval_sh, falloff  # noqa: E402  (
 # ---- reference ----
 MAX_ROOMS = 128  # LLF roomFlags: 4 x 32 bits
 DYNAMIC_HOLD_FRAMES = 30  # a light stays "moving" this many frames after its last move (no flip while standing still)
+DYNAMIC_ANCHOR_DIST = 32.0  # one static cell: flicker jitter (LIGH movement amplitude) around a fixed spot stays below it
 
 
 def obb_contains(box, p):
@@ -67,12 +68,13 @@ def pick_box(center, stored_size, rot, within):
 
 
 def is_dynamic(state, key, pos, frame, actor):
-    """Moving-light flag: attached to an actor, or moved more than 1 unit within the last 30 frames."""
+    """Moving-light flag: attached to an actor, or left its anchor (> 32 units, one cell) within the last 30 frames. The anchor
+    is where the light last settled, so per-frame flicker jitter around a fixed spot never counts as movement."""
     prev = state.get(key)
-    last_move = prev[1] if prev else -(10**9)
-    if prev and math.dist(prev[0], pos) > 1.0:
-        last_move = frame
-    state[key] = (pos, last_move)
+    anchor, last_move = prev if prev else (pos, -(10**9))
+    if math.dist(anchor, pos) > DYNAMIC_ANCHOR_DIST:
+        anchor, last_move = pos, frame
+    state[key] = (anchor, last_move)
     return actor or frame - last_move < DYNAMIC_HOLD_FRAMES
 
 
@@ -203,10 +205,19 @@ def test_rotation_interpretation():
 def test_dynamic_hysteresis():
     st = {}
     assert not is_dynamic(st, "torch", (0, 0, 0), frame=0, actor=False)
-    assert is_dynamic(st, "torch", (5, 0, 0), frame=1, actor=False)  # moved
-    assert is_dynamic(st, "torch", (5, 0, 0), frame=30, actor=False)  # still within 30 frames of the move
-    assert not is_dynamic(st, "torch", (5, 0, 0), frame=31, actor=False)
+    assert is_dynamic(st, "torch", (40, 0, 0), frame=1, actor=False)  # moved past the anchor threshold
+    assert is_dynamic(st, "torch", (40, 0, 0), frame=30, actor=False)  # still within 30 frames of the move
+    assert not is_dynamic(st, "torch", (40, 0, 0), frame=31, actor=False)
     assert is_dynamic(st, "carried", (0, 0, 0), frame=0, actor=True)  # attached to an actor: always dynamic
+
+
+def test_flicker_jitter_stays_static():
+    # LIGH flicker "movement amplitude" jitters a placed torch every frame around its spot: it must stay static
+    st = {}
+    jitter = [(8, 0, 0), (-8, 3, 0), (0, -8, 5), (6, 6, -6), (-7, 0, 2)] * 20
+    assert not any(is_dynamic(st, "sconce", p, frame=f, actor=False) for f, p in enumerate(jitter))
+    # a slow carry (1 unit per frame) still turns dynamic once it leaves its anchor
+    assert any(is_dynamic(st, "cart", (f, 0, 0), frame=f, actor=False) for f in range(40))
 
 
 def test_portal_strict_gating():

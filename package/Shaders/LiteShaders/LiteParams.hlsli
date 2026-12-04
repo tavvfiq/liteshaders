@@ -50,7 +50,7 @@ namespace LiteParams
 		float4 GIEyeMod;     // xyz eye position mod the static volume size (world units), w static cell size
 		float4 GIParams;     // x strength (0 = off this frame), y ambient replace, z debug view (0..4), w input bits (1 point lights, 2 sun)
 		float4 GIDynEyeMod;  // xyz eye position mod the moving-light volume size, w moving-light cell size
-		float4 GIMisc;       // x point bounce, y bounce ambient share, z sun bounce, w unused
+		float4 GIMisc;       // x point bounce, y bounce ambient share, z sun bounce, w 1 = moving volume holds light this frame
 	};
 }
 

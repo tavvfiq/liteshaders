@@ -3144,6 +3144,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// and W = 0 there would also hide its point lights from the pass. With point lights on, eligible pixels have no
 	// per-light self-shadow (ReasonSelfShadow), so their sun self-shadow is 1.
 	const float lsSelfShadow = LsDeferredLights::SunOn() ? lsSunSelfShadow : 1.0;
+#		if defined(LS_ER_GI)
+	if (LsERGIApply::DebugOn())  // ER GI debug view: lit forward, so no deferred light lands on top of the bounce picture
+		lsDeferReason = LsDeferredLights::ReasonView;
+#		endif
 	const bool lsDefer = lsDeferReason == LsDeferredLights::Eligible && lsSelfShadow > 0.0;
 	const float lsMaskZ = lsDefer ? lsSelfShadow : 0.0;
 	const bool lsDeferSun = lsDefer && LsDeferredLights::SunOn();
@@ -4258,6 +4262,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	}
 #		else
 	psout.Masks = float4(0, 0, masksZ, psout.Diffuse.w);
+#		endif
+#		if defined(LS_ER_GI)
+	// ER GI debug view: zero albedo + MASKS.z so the composite's ambient rebuild (ambient x albedo, luma MASKS.z) adds nothing
+	[branch] if (LsERGIApply::DebugOn())
+	{
+		psout.Albedo.xyz = 0.0;
+		psout.Masks.z = 0.0;
+	}
 #		endif
 
 	// Stored as 1 - vertexAO so the cleared default (0) means no occlusion

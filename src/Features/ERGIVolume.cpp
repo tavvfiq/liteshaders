@@ -619,7 +619,7 @@ private:
 			eyeMod[0], eyeMod[1], eyeMod[2], kCell,                                                                          // GIEyeMod
 			a_active ? s.strength : 0.0f, s.ambientReplace, static_cast<float>(s.debugView), static_cast<float>(inputBits),  // GIParams
 			dynEyeMod[0], dynEyeMod[1], dynEyeMod[2], kDynCell,                                                              // GIDynEyeMod
-			s.pointBounce, s.ambientShare, s.sunBounce, 0.0f,                                                                // GIMisc
+			s.pointBounce, s.ambientShare, s.sunBounce, MovingLive(a_active) ? 1.0f : 0.0f,                                  // GIMisc
 		};
 		SharedData::SetLiteParams(p.data(), sizeof(p), kParamsOffset);
 	}
@@ -637,6 +637,9 @@ private:
 		}
 		SharedData::SetERGIViews({ zero.Get(), zero.Get(), zero.Get(), zero.Get(), zero.Get(), zero.Get() });
 	}
+
+	// the moving volume holds light this frame: the PS skips its 24 Loads otherwise (no moving light nearby = most frames)
+	bool MovingLive(bool a_active) const { return a_active && dynInjected > 0 && (Terms() & 1u) != 0; }
 
 	// debug view 2 = point lights only, 3 = sun only; otherwise both
 	std::uint32_t Terms() const { return settings.debugView == 2 ? 1u : settings.debugView == 3 ? 2u : 3u; }
@@ -729,5 +732,10 @@ static Feature::Registrar<ERGIVolumeFeature> reg;
 namespace ERGIVolume
 {
 	bool                     Active() { return Feature::Registrar<ERGIVolumeFeature>::instance.Active(); }
+	bool                     Wanted()
+	{
+		const auto& f = Feature::Registrar<ERGIVolumeFeature>::instance;
+		return f.enabled && !f.failed;
+	}
 	std::vector<std::string> DebugLines() { return Feature::Registrar<ERGIVolumeFeature>::instance.DebugLines(); }
 }

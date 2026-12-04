@@ -51,14 +51,18 @@ namespace LsERGIApply
 			const float3 n = normalize(a_n);
 			gi = LsERGI::SampleGI(LsERGIStaticR, LsERGIStaticG, LsERGIStaticB, a_posMS, n, LiteParams::GIEyeMod.xyz, CentreMS(LiteParams::GIEyeMod),
 				StaticDims, LiteParams::GIEyeMod.w);
-			gi += LsERGI::SampleGI(LsERGIMovingR, LsERGIMovingG, LsERGIMovingB, a_posMS, n, LiteParams::GIDynEyeMod.xyz,
-				CentreMS(LiteParams::GIDynEyeMod), MovingDims, LiteParams::GIDynEyeMod.w);
+			[branch] if (LiteParams::GIMisc.w > 0.5)  // no moving light this frame: skip its 24 Loads (the volume is all zero)
+				gi += LsERGI::SampleGI(LsERGIMovingR, LsERGIMovingG, LsERGIMovingB, a_posMS, n, LiteParams::GIDynEyeMod.xyz,
+					CentreMS(LiteParams::GIDynEyeMod), MovingDims, LiteParams::GIDynEyeMod.w);
 			gi *= LiteParams::GIParams.x * lerp(1.0, a_ao, LiteParams::RigMisc.x);
 			const float replace = saturate(1.0 - Luminance(gi) / max(Luminance(a_ambient), 1e-4));
 			a_ambient = ColorManagement::SceneColor::ScaleByLinear(a_ambient, lerp(1.0, replace, LiteParams::GIParams.y));
 		}
 		return gi;
 	}
+
+	// a debug view is on for this pixel: the Lighting PS also keeps it out of the deferred passes (patch 93)
+	bool DebugOn() { return LiteParams::GIParams.z > 0.5 && MainView(); }
 
 	// Debug views (GIParams.z; the feature puts only the chosen term in the volumes for 2 / 3):
 	// 1 GI only, 2 point lights only, 3 sun only -> the bounce itself; 4 volume slice -> the raw L0 of the static texel
@@ -75,7 +79,7 @@ namespace LsERGIApply
 			a_color = float3(LsERGIStaticR.Load(int4(texel, 0)).w, LsERGIStaticG.Load(int4(texel, 0)).w, LsERGIStaticB.Load(int4(texel, 0)).w) * l0;
 			a_color *= ((texel.x + texel.y + texel.z) & 1) ? 0.75 : 1.0;
 		}
-		return view != 0 && MainView();
+		return DebugOn();
 	}
 }
 

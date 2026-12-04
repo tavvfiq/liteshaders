@@ -30,6 +30,7 @@
 #include "ShaderCache.h"
 #include "ShaderCompiler.h"
 #include "SharedData.h"
+#include "Features/ERGIVolume.h"
 #include "Features/LightLimitFixGI.h"
 #include "Features/LightLimitFixLocalShadows.h"
 #include "Features/LinearLighting.h"
@@ -591,6 +592,7 @@ private:
 		giWorld.clear();
 		++giFrame;
 		auto* ssn = MainShadowSceneNode();
+		const bool gi = ERGIVolume::Wanted();  // GI inputs (motion tracking, room boxes) cost per light: only for ER GI
 		const auto addRoom = [&](RE::NiNode* a_node, LightData& a_light) {
 			if (!a_node)
 				return;
@@ -659,7 +661,7 @@ private:
 				}
 			}
 			SetLightPosition(light, niLight->world.translate, true);
-			if (IsGIDynamic(a_bsLight, niLight))
+			if (gi && IsGIDynamic(a_bsLight, niLight))
 				light.lightFlags |= GIDynamic;
 			if ((light.color[0] + light.color[1] + light.color[2]) * light.fade > 1e-4f && light.radius > 1e-4f) {
 				lightsData.push_back(light);
@@ -680,7 +682,13 @@ private:
 		if (roomNodes.empty())
 			for (auto& l : lightsData)
 				l.lightFlags &= ~PortalStrict;
-		UpdateGI();
+		if (gi)
+			UpdateGI();
+		else {
+			giLights.clear();
+			giRooms.clear();
+			giMotion.clear();
+		}
 
 		lightCount = static_cast<std::uint32_t>(lightsData.size());
 		D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -831,28 +839,30 @@ public:
 private:
 	struct GIMotion
 	{
-		RE::NiPoint3  position;
+		RE::NiPoint3  anchor;  // where the light last settled; flicker jitter around it is not movement
 		std::uint64_t lastMove = 0;
 		std::uint64_t lastSeen = 0;
 		bool          moved = false;
 	};
-	static constexpr std::uint64_t kGIDynamicHoldFrames = 30;  // tools/test_er_gi_rooms.py DYNAMIC_HOLD_FRAMES
+	static constexpr std::uint64_t kGIDynamicHoldFrames = 30;     // tools/test_er_gi_rooms.py DYNAMIC_HOLD_FRAMES
+	static constexpr float         kGIDynamicAnchorDist = 32.0f;  // tools/test_er_gi_rooms.py DYNAMIC_ANCHOR_DIST
 	std::vector<RE::NiPoint3>                              giWorld;  // world position per lightsData entry
 	std::unordered_map<const RE::BSLight*, GIMotion>       giMotion;
 	std::uint64_t                                          giFrame = 0;
 	bool                                                   giRoomLogged = false;
 
-	// tools/test_er_gi_rooms.py is_dynamic: moved more than 1 unit within the last 30 frames, or under an actor
+	// tools/test_er_gi_rooms.py is_dynamic: left its anchor (> 32 units, one static cell) within the last 30 frames, or under an actor.
+	// The anchor, not last frame's position: LIGH flicker movement jitters placed torches every frame.
 	bool IsGIDynamic(const RE::BSLight* a_bsLight, RE::NiAVObject* a_niLight)
 	{
 		const auto& pos = a_niLight->world.translate;
 		auto [it, added] = giMotion.try_emplace(a_bsLight, GIMotion{ pos, 0, giFrame, false });
 		auto& m = it->second;
-		if (!added && m.position.GetDistance(pos) > 1.0f) {
+		if (!added && m.anchor.GetDistance(pos) > kGIDynamicAnchorDist) {
+			m.anchor = pos;
 			m.lastMove = giFrame;
 			m.moved = true;
 		}
-		m.position = pos;
 		m.lastSeen = giFrame;
 		if (m.moved && giFrame - m.lastMove < kGIDynamicHoldFrames)
 			return true;
