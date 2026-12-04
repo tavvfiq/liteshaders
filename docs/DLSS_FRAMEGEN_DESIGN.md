@@ -1,6 +1,6 @@
 # LiteShaders: NVIDIA DLSS, DLAA and Frame Generation design
 
-Status: draft for review (2026-12-04). Roadmap step 7 (PLAN.md "Next" 3). Author: Claude Code (claude-opus-5-5) for tavvfiq.
+Status: Phase 1 shipped (0.29.1, user-confirmed in game 2026-12-05); Phase 3 update below for review (2026-12-05). Roadmap step 7 (PLAN.md "Next" 3). Author: Claude Code (claude-opus-5-5) for tavvfiq.
 
 ## 1. Intent
 
@@ -60,8 +60,8 @@ User context (from the conversation and files on disk):
 - G2 DLSS upscaling: presets Quality / Balanced / Performance / Ultra Performance (render scale from NVIDIA's optimal
   settings query), model preset selectable from the presets the pinned DLSS SDK documents as current (fact 8);
   Default = NVIDIA's pick.
-- G3 DLSS Frame Generation 2x / 3x / 4x with Streamline Reflex, toggled on / off and multiplier changed **without a
-  restart** once the proxy is up.
+- G3 DLSS Frame Generation 2x / 3x / 4x and Dynamic with Streamline Reflex, toggled on / off and mode changed **without a
+  restart** once the proxy is up. Default 2x (user 2026-12-05).
 - G4 Less ghosting than Bottled on the two cases the user named, with tools that show which stage causes it:
   motion-vector debug view, correct motion vectors for LiteShaders' grass wind, character motion vectors checked and
   fixed if wrong, a reactive / transparency mask, a frame-generation-only toggle.
@@ -171,6 +171,76 @@ Three phases; each ships and is tested in game on its own. Later phases build on
   hooks) work on the proxy (Bottled's proxy rejects IDXGISwapChain1+ QueryInterface and buffer counts != 2; we document
   the same limits and log every refused call).
 
+### Phase 3 update (2026-12-05, before the Phase 3 plan)
+
+Where this list and the Phase 3 bullets above differ, this list wins.
+
+**Order.** Phase 2 (upscaling) is deferred; Phase 3 comes next (user 2026-12-05) and runs at native resolution on the
+Phase 1 DLAA inputs: depth and motion vectors are already display size, so no upscaled copies are needed. The engine
+renders motion vectors only while the ER TAA plumbing runs (ER TAA enabled or DLSS registered as resolver, TemporalHost),
+so frame generation requires DLSS or ER Temporal AA to be on; with neither, the menu says "needs DLSS or ER Temporal
+AA" and frame generation stays off (builder check 2026-12-05, Claude's call: no new no-jitter / no-resolve mode).
+
+**What the user's Bottled frame generation (FSR 3, 2x) taught** (user 2026-12-05): no HUD smearing, input feel fine at 2x,
+no crash from frame generation; stutter on fast camera turns, which the user traced to VRAM pressure (12 GB card).
+So: Hudless stays (no UI Color and Alpha work); default 2x; VRAM is the risk to design against.
+
+**Spike facts carried in** (tools/nvspike/REPORT.md, DECISIONS 78; Streamline pinned at 2.14.16, not 2.10.3):
+- `PreferenceFlags::eUseDXGIFactoryProxy` is mandatory: Streamline's default mode patches the system DXGI v-tables and
+  a D3D11 flip swap chain created afterwards crashed. With the proxy flag, the D3D12 swap chain is created through
+  Streamline's upgraded factory and the game's D3D11 objects are untouched.
+- `PreferenceFlags::eUseFrameBasedResourceTagging` + `slSetTagForFrame`: without it every tag is rejected and DLSS-G
+  silently presents 1 frame. The plugin checks `numFramesActuallyPresented` and shows it in the menu.
+- NGX D3D11 DLAA and Streamline DLSS-G D3D12 ran together: 2x / 3x / 4x presented 2 / 3 / 4 frames.
+
+**Startup switch.** "Frame Generation available" (restart to change) is **off by default**, like DLSS: a user who never
+opens the menu never goes through the proxy (Claude's call). The mode setting below only matters once it is on.
+
+**Modes** (user 2026-12-05: add Dynamic): Off / 2x / 3x / 4x / Dynamic. The spike's RTX 5070 reported
+`numFramesToGenerateMax` 5 (6x possible; fact 4's "3" is outdated); 5x / 6x are not offered (Claude's call: at 144 Hz they
+mean 29 / 24 real frames per second).
+- Fixed: `DLSSGMode::eOn`, `numFramesToGenerate` = multiplier - 1, multipliers above `numFramesToGenerateMax` + 1 hidden.
+- Dynamic: `DLSSGMode::eDynamic`, offered only when `DLSSGState::bIsDynamicMFGSupported` (driver >= 595.41; user has
+  617.42); `dynamicTargetFrameRate` = 0 (Streamline targets the display refresh), `numFramesToGenerate` ignored
+  (`sl_dlss_g.h:118-120`, `ProgrammingGuideDLSS_G.md:538-560`). Frame cap in Dynamic: the plan takes the rule from the
+  programming guide; if the guide is silent, no Reflex FPS cap in Dynamic (Streamline paces to the refresh itself) and
+  the in-game check decides (Claude's call).
+
+**VRAM: measure and warn only** (user 2026-12-05: no automatic downgrade or switch-off).
+- `eRetainResourcesWhenOff` is set, as the guide recommends (`ProgrammingGuideDLSS_G.md:592-604`): automatic pauses
+  (paused menus, loading screens) suspend frame generation and keep its memory, so closing the inventory does not
+  hitch. The user switching frame generation to Off calls `slFreeResources`, so its VRAM really comes back.
+- The proxy's own textures (two backbuffers, shared depth, motion vectors, hudless; about 5 x 14.7 MB = 74 MB at
+  2560x1440) are logged with their byte sizes when created. Engine targets are not created shared, so each input is one
+  GPU copy into our shared texture per frame (as Bottled); no further duplicates.
+- Perf overlay: frame generation's own VRAM from `slDLSSGGetState` with `eRequestVRAMEstimate`, queried on enable, mode
+  change and resize only (the guide says the estimate is costly and rough, `ProgrammingGuideDLSS_G.md:788, 879-888`),
+  next to the existing DXGI budget / usage line; the proxy's own total beside it.
+- Warning: when DXGI local usage exceeds the local budget, the menu shows and the log records "VRAM over budget:
+  stutter likely (usage X / budget Y MB, frame generation ~Z MB)"; logged once per episode, with a margin so it does not
+  flicker. No setting changes by itself.
+
+**VSync** (user 2026-12-05, option a). While frame generation runs, LiteShaders presents the D3D12 swap chain with
+SyncInterval 1 (tear-free at fixed refresh; G-SYNC is unavailable on the user's display), whatever interval the game
+passes, when `DLSSGState::bIsVsyncSupportAvailable` is true (`ProgrammingGuideDLSS_G.md:1097-1141`). If it is false, the
+menu says to set VSync "Force On" for Skyrim in the NVIDIA Control Panel (which overrides the app either way). With
+frame generation off, the game's own interval passes through unchanged.
+
+**Motion vectors** (user 2026-12-05, Phase 1 debug view): character and weapon coloured, background black while the
+camera is still and coloured while it moves, as expected; DLSS showed no smear. Grass wind motion vectors were not
+reported: the plan's first in-game step checks grass in the debug view, and a grass fix enters scope only if it fails.
+
+**Reflex.** With the proxy active, Streamline Reflex on the D3D12 device replaces the Phase 1 NVAPI Reflex (fact 3);
+the markers stay where DECISIONS 80 put them. With the proxy off (DLSS without frame generation), NVAPI Reflex stays.
+
+**User setup found 2026-12-05** (crash-log module list): SSE Display Tweaks, Steam overlay (`gameoverlayrenderer64`),
+NVIDIA capture (`nvspcap64`), EngineFixes, no ENB / ReShade. R2 and R5 apply as written. G-SYNC: NVAPI reports
+"not available" in the game, so fixed-refresh caps apply: 72 / 48 / 36 at 144 Hz.
+
+**In-game validation additions:** each of 2x / 3x / 4x / Dynamic (`numFramesActuallyPresented` in the menu matches);
+fast camera turns with frame generation off vs 2x, watching the VRAM line and the over-budget warning; turning frame
+generation off returns its VRAM (overlay line drops).
+
 ## 8. Packaging and dependencies
 
 - NVIDIA binaries, official and unmodified, pinned by version + SHA-256 in the repo tooling (downloaded at build /
@@ -229,6 +299,9 @@ In game (user), per phase:
 
 ## 12. Decided by the user / Claude's calls
 
+User 2026-12-05: VSync forced on (SyncInterval 1) while frame generation runs; motion-vector debug view looks right.
+User 2026-12-05: Phase 3 (frame generation) before Phase 2; modes Off / 2x / 3x / 4x / Dynamic, default 2x; VRAM
+measured and warned about, never acted on automatically; Bottled FG had no HUD smearing or FG crashes, 2x felt fine.
 User: NVIDIA only; DLSS + frame generation in scope; design -> review -> plan -> implementation order; Display Tweaks
 VSync + FPS cap off while frame generation runs; VRAM measured, not budgeted; G-SYNC state unknown (detected at runtime).
 

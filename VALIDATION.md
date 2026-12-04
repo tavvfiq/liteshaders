@@ -926,3 +926,5 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   moving 64x64x32 @ 64; 24 + 3 MB), "volumes created", status active / point lights only by area. One warning 23:51:19:
   room '' OBB centre 1070,-3232,2042 size 598,558,598 did not match the engine room test (portal-strict lights get no
   GI bounce there). Look, cost and tuning not reported yet.
+- User 2026-12-05: "tested DLSS and it works fine"; motion-vector debug view: character and weapon coloured, background
+  black when still and coloured while the camera moves (camera motion), as expected. Grass wind not reported.
