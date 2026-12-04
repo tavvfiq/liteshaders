@@ -12,6 +12,7 @@
 #include "Menu.h"
 #include "PerfOverlay.h"
 #include "PostProcess.h"
+#include "Reflex.h"
 #include "ShaderCache.h"
 #include "ShaderDefines.h"
 #include "ShaderCompiler.h"
@@ -110,7 +111,10 @@ namespace
 			PerfOverlay::BeforePresent();
 			DebugQuery::Point("present");
 			DebugQuery::Poll();
+			Reflex::Marker(Reflex::kRenderSubmitEnd);
+			Reflex::Marker(Reflex::kPresentStart);
 			const auto hr = func(a_this, a_sync, a_flags);
+			Reflex::Marker(Reflex::kPresentEnd);
 			SharedData::OnFrameEnd();
 			PerfOverlay::AfterPresent();
 			return hr;
@@ -199,6 +203,9 @@ namespace
 	{
 		static void thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, RE::InputEvent* const* a_events)
 		{
+			// Reflex frame start (NVIDIA DLSS on): sleep to the driver's pacing point, then the frame's first marker
+			Reflex::Sleep();
+			Reflex::Marker(Reflex::kSimulationStart);
 			Menu::ProcessInput(a_events);
 			if (Menu::WantsInput()) {
 				// menu open: the game sees an empty batch (same trick as CS)

@@ -26,6 +26,7 @@
 #include "Hook.h"
 #include "PerfOverlay.h"
 #include "PostProcess.h"
+#include "Reflex.h"
 #include "SharedData.h"
 #include "TemporalHost.h"
 
@@ -424,6 +425,8 @@ namespace
 	void Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	{
 		auto& self = Self();
+		Reflex::Marker(Reflex::kSimulationEnd);  // the frame's render setup starts here (Reflex.cpp frame shape)
+		Reflex::Marker(Reflex::kRenderSubmitStart);
 		self.BeforeJitter();
 		func(a_state);
 		if (self.forcing && a_state && a_state->screenWidth && a_state->screenHeight) {
