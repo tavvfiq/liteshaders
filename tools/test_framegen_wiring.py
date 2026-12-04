@@ -106,6 +106,25 @@ def test_frame_limit_from_rule():
     assert "Reflex::SetFrameLimitUs(FrameLimitUs(" in FG, "frame cap not taken from FrameLimitUs"
 
 
+def test_vram_estimate_not_per_frame():
+    # eRequestVRAMEstimate is expensive (DLSS-G guide): only on enable / mode change / resize, never every frame
+    assert FG.count("Query(true)") == 1, "VRAM estimate queried from more than one place"
+    assert "Query(true)" in body(FG, "void RefreshEstimate()"), "estimate not inside RefreshEstimate"
+    calls = [i for i in range(len(FG)) if FG.startswith("RefreshEstimate()", i) and not FG.startswith("void ", i - 5)]
+    assert calls, "RefreshEstimate never called"
+    for i in calls:
+        assert "estimatePending" in FG[max(0, i - 120):i], "RefreshEstimate called without the estimatePending guard"
+    for site in ("void OnResize() override",):
+        assert "estimatePending = true" in body(FG, site), f"{site} does not ask for a new estimate"
+
+
+def test_warning_never_changes_settings():
+    # measure and warn only (user decision): the VRAM check must not turn anything off
+    b = body(FG, "void CheckVram()")
+    assert "VramWarning(" in b, "CheckVram does not use the vram_warning rule"
+    assert "settings." not in b and "enabled" not in b and "SetOptions(" not in b, "VRAM warning changes settings"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

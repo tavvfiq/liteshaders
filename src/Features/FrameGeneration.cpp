@@ -70,6 +70,16 @@ namespace
 		return static_cast<std::uint32_t>(std::lround(1e6 / (static_cast<double>(a_refreshHz) / (a_mode + 1))));
 	}
 
+	// tools/test_framegen_math.py vram_warning: (warned, log now); clears below budget * (1 - margin), logs on the rising edge
+	std::pair<bool, bool> VramWarning(bool a_warned, double a_usage, double a_budget, double a_margin = 0.05)
+	{
+		if (a_budget <= 0.0)
+			return { false, false };
+		if (a_usage > a_budget)
+			return { true, !a_warned };
+		return { a_warned && a_usage >= a_budget * (1.0 - a_margin), false };
+	}
+
 	// the refresh rate of the monitor the game window is on (0 = unknown)
 	int RefreshHz(HWND a_window)
 	{
@@ -219,6 +229,9 @@ public:
 			ImGui::Text("State: %s", failed ? failReason.c_str() : kStateText[static_cast<int>(state)]);
 			if (state == FgState::kRunning)
 				ImGui::Text("Frames shown per game frame: %d", caps.presented);
+			ImGui::Text("Memory: DLSS-G ~%.0f MB (NVIDIA estimate), proxy %.0f MB", estimateMB, FrameGen::Proxy::BytesCreated() / 1048576.0);
+			if (vramWarned)
+				ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, "VRAM over budget: stutter likely. Lower texture sizes or the frame generation mode.");
 			ImGui::Text("VSync: %s", !caps.valid ? "unknown" : caps.vsyncOk ? "on while frame generation runs (DLSS-G paces it)" : "the game's setting");
 		}
 		if (GetModuleHandleW(L"SSEDisplayTweaks.dll"))
@@ -232,7 +245,11 @@ public:
 		if (!FrameGen::Proxy::Active())
 			ImGui::Text("Frame generation: %s", StartupText().c_str());
 		else
+		{
 			ImGui::Text("Frame generation: %s, %s, x%d", kModeLabel[settings.mode], kStateText[static_cast<int>(state)], caps.presented);
+			ImGui::Text("FG VRAM ~%.0f MB (estimate), proxy %.0f MB%s", estimateMB, FrameGen::Proxy::BytesCreated() / 1048576.0,
+				vramWarned ? ", OVER BUDGET" : "");
+		}
 	}
 
 	std::string StartupText() const
@@ -260,7 +277,8 @@ public:
 	void OnResize() override
 	{
 		DropInputs();
-		refreshHz = -1;  // the window may have moved to another monitor
+		refreshHz = -1;          // the window may have moved to another monitor
+		estimatePending = true;  // DLSS-G memory scales with the size
 	}
 
 	// Present, before the proxy presents: choose the DLSS-G mode for this frame
@@ -275,6 +293,8 @@ public:
 		state = State(mode, true, captured, paused, loading, failed);
 		if (FreeOnTransition(prevMode, mode))
 			FrameGen::DLSSG::Free();  // the user turned it off: give the memory back (menus keep it, eRetainResourcesWhenOff)
+		if (mode != prevMode)
+			estimatePending = true;  // enable / mode change
 		prevMode = mode;
 		if (width && height)
 			FrameGen::DLSSG::SetOptions(state == FgState::kRunning ? mode : 0, 0.0f, width, height);
@@ -288,7 +308,10 @@ public:
 		Reflex::Request(Reflex::kFrameGen, generating ? 1 : 0);
 		Reflex::SetFrameLimitUs(FrameLimitUs(refreshHz, generating ? mode : 0));
 
+		CheckVram();
 		if (state == FgState::kRunning) {
+			if (estimatePending)
+				RefreshEstimate();  // the options just applied are the running ones
 			caps = FrameGen::DLSSG::Query(false);
 			badFrames = caps.valid && caps.status ? badFrames + 1 : 0;
 			if (badFrames >= 3) {
@@ -381,6 +404,29 @@ public:
 	}
 
 private:
+	// eRequestVRAMEstimate is expensive (DLSS-G guide 6.x): only on enable / mode change / resize (estimatePending)
+	void RefreshEstimate()
+	{
+		estimatePending = false;
+		const auto s = FrameGen::DLSSG::Query(true);
+		estimateMB = s.valid ? s.vramBytes / 1048576.0 : 0.0;
+		logger::info("[{}] DLSS-G VRAM estimate {:.0f} MB ({} {}x{}), proxy {:.0f} MB", Id(), estimateMB, kModeLabel[settings.mode], width, height,
+			FrameGen::Proxy::BytesCreated() / 1048576.0);
+	}
+
+	// measure and warn only (user decision): one log line per over-budget episode, a menu / overlay line while it lasts
+	void CheckVram()
+	{
+		const auto v = PerfOverlay::LastVram();
+		if (!v.valid)
+			return;
+		const auto [warned, logNow] = VramWarning(vramWarned, v.local, v.budget);
+		vramWarned = warned;
+		if (logNow)
+			logger::warn("[{}] VRAM over budget: stutter likely (usage {:.0f} / budget {:.0f} MB, frame generation ~{:.0f} MB)", Id(), v.local, v.budget,
+				estimateMB + FrameGen::Proxy::BytesCreated() / 1048576.0);
+	}
+
 	struct Shared
 	{
 		ComPtr<ID3D11Texture2D> tex11;
@@ -487,6 +533,9 @@ private:
 	FrameGen::DLSSG::State                            caps{};
 	int                                               prevMode = 0, badFrames = 0;
 	int                                               refreshHz = -1;  // -1 = not read yet
+	bool                                              estimatePending = true;
+	double                                            estimateMB = 0.0;
+	bool                                              vramWarned = false;
 };
 
 static Feature::Registrar<FrameGeneration> reg;

@@ -363,8 +363,14 @@ namespace PerfOverlay
 		g_gpuIndex = (g_gpuIndex + 1) % kFrames;
 	}
 
+	VramSample LastVram() { return { g_vram.local * 1024.0, g_vram.budget * 1024.0, g_vramState == 1 && g_vram.budget > 0.0 }; }
+
 	void AfterPresent()
 	{
+		// VRAM for features that read it with the overlay hidden (PollVram itself is capped at twice a second)
+		static std::uint32_t frames = 0;
+		if (++frames % 60 == 0)
+			PollVram();
 		const auto now = Now();
 		if (g_measuring)
 			FinishFrame(now);

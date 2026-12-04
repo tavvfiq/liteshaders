@@ -28,6 +28,15 @@ namespace PerfOverlay
 	void Toggle();  // any thread (hotkey); applied at the next Present
 
 	// Present hook: around the original Present call
+	// last DXGI VRAM sample in MB (process use of the GPU's own memory, the budget Windows grants); polled every 60 frames
+	// even with the overlay hidden (NVIDIA Frame Generation's over-budget warning reads it)
+	struct VramSample
+	{
+		double local, budget;
+		bool   valid;
+	};
+	VramSample LastVram();
+
 	void BeforePresent();
 	void AfterPresent();
 	void SetMark(Mark a_mark);
