@@ -6,9 +6,21 @@
 //   Main::UpdateJitter (ERTAA)  SIMULATION_END, RENDERSUBMIT_START
 //   before Present (Hooks.cpp)  RENDERSUBMIT_END, PRESENT_START;  after Present: PRESENT_END
 // A failing NVAPI call is logged once per call kind; SetSleepMode failing turns Reflex off (DLSS keeps running).
+//
+// Streamline backend (plan 2026-12-05-dlss-phase3-framegen Task 6): when the frame-generation proxy is active, DLSS-G
+// only runs with Reflex from Streamline (DLSSGStatus eFailReflexNotDetectedAtRuntime otherwise), so the same call sites
+// drive slReflexSetOptions / slReflexSleep / slPCLSetMarker on the frame token FrameGen::DLSSG::NewFrame makes in Sleep.
+// The NVAPI path is unchanged when the proxy is not running.
 #include "Reflex.h"
 
+#include "FrameGen/DLSSG.h"
+#include "FrameGen/Proxy.h"
+
 #include "nvapi.h"
+
+#include "sl.h"
+#include "sl_pcl.h"
+#include "sl_reflex.h"
 
 namespace
 {
@@ -16,12 +28,21 @@ namespace
 	static_assert(Same(Reflex::kSimulationStart, SIMULATION_START) && Same(Reflex::kSimulationEnd, SIMULATION_END) &&
 				  Same(Reflex::kRenderSubmitStart, RENDERSUBMIT_START) && Same(Reflex::kRenderSubmitEnd, RENDERSUBMIT_END) &&
 				  Same(Reflex::kPresentStart, PRESENT_START) && Same(Reflex::kPresentEnd, PRESENT_END));
+	constexpr bool SameSL(Reflex::Mark a_ours, sl::PCLMarker a_sl) { return static_cast<int>(a_ours) == static_cast<int>(a_sl); }
+	static_assert(SameSL(Reflex::kSimulationStart, sl::PCLMarker::eSimulationStart) && SameSL(Reflex::kSimulationEnd, sl::PCLMarker::eSimulationEnd) &&
+				  SameSL(Reflex::kRenderSubmitStart, sl::PCLMarker::eRenderSubmitStart) && SameSL(Reflex::kRenderSubmitEnd, sl::PCLMarker::eRenderSubmitEnd) &&
+				  SameSL(Reflex::kPresentStart, sl::PCLMarker::ePresentStart) && SameSL(Reflex::kPresentEnd, sl::PCLMarker::ePresentEnd));
+	static_assert(sl::ReflexMode::eLowLatency == 1 && sl::ReflexMode::eLowLatencyWithBoost == 2);
 
 	ID3D11Device* g_device = nullptr;
 	bool          g_init = false;     // NvAPI_Initialize succeeded
 	bool          g_tried = false;
 	bool          g_failed = false;   // SetSleepMode refused: Reflex stays off
 	int           g_mode = 0;         // applied mode
+	int           g_requests[2]{};    // per Source
+	std::uint32_t g_limitUs = 0;      // requested frame cap
+	std::uint32_t g_appliedLimitUs = 0;
+	bool          g_sl = false;       // Streamline backend (proxy active at Init)
 	int           g_gsync = -1;
 	NvU64         g_frame = 0;
 	unsigned      g_logged = 0;       // one bit per call kind already logged
@@ -74,6 +95,14 @@ namespace Reflex
 			return;
 		g_tried = true;
 		g_device = a_device;
+		if (FrameGen::Proxy::Active()) {
+			// D3D11 NVAPI Reflex would not reach the D3D12 queue DLSS-G presents on; G-SYNC is not queried through the proxy
+			g_sl = true;
+			g_init = true;
+			g_gsync = -1;
+			logger::info("[Reflex] Streamline backend (frame-generation proxy active)");
+			return;
+		}
 		if (const auto s = NvAPI_Initialize(); s != NVAPI_OK) {
 			LogOnce(1u << 0, "NvAPI_Initialize", s);
 			g_status = "unavailable (NVAPI did not initialize)";
@@ -87,30 +116,64 @@ namespace Reflex
 		logger::info("[Reflex] NVAPI ready, driver {}.{:02} ({}), G-SYNC {}", driver / 100, driver % 100, branch, GSyncText(g_gsync));
 	}
 
-	void SetMode(int a_mode)
+	// effective mode + frame cap to the backend (only when either changed)
+	void Apply()
 	{
-		a_mode = std::clamp(a_mode, 0, 2);
-		if (!g_init || g_failed || a_mode == g_mode)
+		const int a_mode = std::clamp(std::max(g_requests[kDLSS], g_requests[kFrameGen]), 0, 2);  // test_framegen_math reflex_mode
+		if (!g_init || g_failed || (a_mode == g_mode && g_limitUs == g_appliedLimitUs))
 			return;
-		NV_SET_SLEEP_MODE_PARAMS p{};
-		p.version = NV_SET_SLEEP_MODE_PARAMS_VER;
-		p.bLowLatencyMode = a_mode > 0;
-		p.bLowLatencyBoost = a_mode == 2;
-		p.minimumIntervalUs = 0;  // no frame cap from Reflex
-		if (const auto s = NvAPI_D3D_SetSleepMode(g_device, &p); s != NVAPI_OK) {
-			LogOnce(1u << 1, "NvAPI_D3D_SetSleepMode", s);
-			g_failed = true;
-			g_mode = 0;
-			g_status = "failed (see log); DLSS unaffected";
-			return;
+		if (g_sl) {
+			sl::ReflexOptions o{};
+			o.mode = static_cast<sl::ReflexMode>(a_mode);
+			o.frameLimitUs = g_limitUs;
+			if (const auto r = slReflexSetOptions(o); r != sl::Result::eOk) {
+				logger::warn("[Reflex] slReflexSetOptions failed (sl::Result {})", static_cast<int>(r));
+				g_failed = true;
+				g_mode = 0;
+				g_status = "failed (see log)";
+				return;
+			}
+		} else {
+			NV_SET_SLEEP_MODE_PARAMS p{};
+			p.version = NV_SET_SLEEP_MODE_PARAMS_VER;
+			p.bLowLatencyMode = a_mode > 0;
+			p.bLowLatencyBoost = a_mode == 2;
+			p.minimumIntervalUs = g_limitUs;
+			if (const auto s = NvAPI_D3D_SetSleepMode(g_device, &p); s != NVAPI_OK) {
+				LogOnce(1u << 1, "NvAPI_D3D_SetSleepMode", s);
+				g_failed = true;
+				g_mode = 0;
+				g_status = "failed (see log); DLSS unaffected";
+				return;
+			}
 		}
 		g_mode = a_mode;
+		g_appliedLimitUs = g_limitUs;
 		g_status = a_mode == 2 ? "on + boost" : a_mode == 1 ? "on" : "off";
-		logger::info("[Reflex] mode {}, G-SYNC {}", g_status, GSyncText(g_gsync));
+		logger::info("[Reflex] mode {} ({}), frame limit {} us, G-SYNC {}", g_status, g_sl ? "Streamline" : "NVAPI", g_limitUs, GSyncText(g_gsync));
+	}
+
+	void Request(Source a_source, int a_mode)
+	{
+		g_requests[a_source] = std::clamp(a_mode, 0, 2);
+		Apply();
+	}
+
+	void SetFrameLimitUs(std::uint32_t a_us)
+	{
+		g_limitUs = a_us;
+		Apply();
 	}
 
 	void Sleep()
 	{
+		if (g_sl) {
+			// a frame token every frame while the proxy runs (DLSS-G constants / tags hang off it), Reflex on or not
+			const sl::FrameToken* t = FrameGen::DLSSG::NewFrame();
+			if (t && Active())
+				slReflexSleep(*t);
+			return;
+		}
 		if (!Active())
 			return;
 		++g_frame;
@@ -120,6 +183,11 @@ namespace Reflex
 
 	void Marker(int a_mark)
 	{
+		if (g_sl) {
+			if (const sl::FrameToken* t = FrameGen::DLSSG::Token(); t && Active())
+				slPCLSetMarker(static_cast<sl::PCLMarker>(a_mark), *t);
+			return;
+		}
 		if (!Active() || !g_frame)
 			return;
 		NV_LATENCY_MARKER_PARAMS m{};
@@ -131,6 +199,7 @@ namespace Reflex
 	}
 
 	bool        Active() { return g_init && !g_failed && g_mode > 0; }
+	bool        UsesStreamline() { return g_sl; }
 	int         GSync() { return g_gsync; }
 	const char* Status() { return g_status; }
 }

@@ -28,6 +28,8 @@ def read(rel):
 FG = read("Features/FrameGeneration.cpp")
 MAIN = read("main.cpp")
 TAA = read("Features/ERTemporalAA.cpp")
+REFLEX = read("Reflex.cpp")
+DLSS = read("Features/DLSS.cpp")
 
 
 def test_iat_hook_only_when_enabled():
@@ -83,6 +85,25 @@ def test_free_only_on_user_off():
     assert FG.count("DLSSG::Free()") == 1, "DLSSG::Free called from more than one place"
     i = FG.index("DLSSG::Free()")
     assert "FreeOnTransition(" in FG[max(0, i - 200):i], "Free not guarded by FreeOnTransition"
+
+
+def test_sl_backend_when_proxy():
+    # DLSS-G needs Reflex from Streamline itself: under the proxy the backend is SL, NVAPI otherwise (Phase 1 path)
+    b = body(REFLEX, "void Init(")
+    assert "Proxy::Active()" in b, "Init does not pick the backend from Proxy::Active()"
+    assert "slReflexSetOptions(" in REFLEX and "slReflexSleep(" in REFLEX and "slPCLSetMarker(" in REFLEX, "SL backend calls missing"
+
+
+def test_request_max():
+    # DLSS and frame generation each request a mode; the effective one is reflex_mode (max, >= 1 while generating)
+    assert "Reflex::Request(" in DLSS and "Reflex::Request(" in FG, "a feature does not use Reflex::Request"
+    for name, text in (("DLSS.cpp", DLSS), ("FrameGeneration.cpp", FG), ("Reflex.cpp", REFLEX)):
+        assert "SetMode(" not in text, f"{name} still calls SetMode"
+
+
+def test_frame_limit_from_rule():
+    # tools/test_framegen_math.py frame_limit_us feeds the Reflex frame cap
+    assert "Reflex::SetFrameLimitUs(FrameLimitUs(" in FG, "frame cap not taken from FrameLimitUs"
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@
 #include "Features/ReverseZ.h"
 #include "PerfOverlay.h"
 #include "PostProcess.h"
+#include "Reflex.h"
 #include "SharedData.h"
 #include "TemporalHost.h"
 
@@ -60,6 +61,27 @@ namespace
 
 	// tools/test_framegen_math.py free_on_transition
 	bool FreeOnTransition(int a_prev, int a_next) { return a_prev != 0 && a_next == 0; }
+
+	// tools/test_framegen_math.py frame_limit_us: real frames capped at refresh / multiplier; Dynamic and off uncapped
+	std::uint32_t FrameLimitUs(int a_refreshHz, int a_mode)
+	{
+		if (a_mode < 1 || a_mode > 3 || a_refreshHz <= 0)
+			return 0;
+		return static_cast<std::uint32_t>(std::lround(1e6 / (static_cast<double>(a_refreshHz) / (a_mode + 1))));
+	}
+
+	// the refresh rate of the monitor the game window is on (0 = unknown)
+	int RefreshHz(HWND a_window)
+	{
+		MONITORINFOEXW mi{};
+		mi.cbSize = sizeof(mi);
+		DEVMODEW dm{};
+		dm.dmSize = sizeof(dm);
+		if (!a_window || !GetMonitorInfoW(MonitorFromWindow(a_window, MONITOR_DEFAULTTONEAREST), &mi) ||
+			!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) || dm.dmDisplayFrequency <= 1)
+			return 0;
+		return static_cast<int>(dm.dmDisplayFrequency);
+	}
 
 	// FGDepthCS constants
 	struct DepthParams
@@ -229,12 +251,17 @@ public:
 		if (!depthCS)
 			throw std::runtime_error("FGDepthCS.hlsl failed to compile");
 		depthCB.Create(D3D::device);
+		Reflex::Init(D3D::device, D3D::swapChain);  // Streamline backend: frame tokens start with the next frame
 		FrameGen::Proxy::SetPresentHook([](ID3D12GraphicsCommandList* a_list, UINT& a_sync) { Feature::Registrar<FrameGeneration>::instance.OnPresent(a_list, a_sync); });
 		TemporalHost::SetInterfaceStart([] { Feature::Registrar<FrameGeneration>::instance.CaptureInputs(); });
 		caps = FrameGen::DLSSG::Query(false);
 	}
 
-	void OnResize() override { DropInputs(); }
+	void OnResize() override
+	{
+		DropInputs();
+		refreshHz = -1;  // the window may have moved to another monitor
+	}
 
 	// Present, before the proxy presents: choose the DLSS-G mode for this frame
 	void FrameBoundary() override
@@ -251,7 +278,15 @@ public:
 		prevMode = mode;
 		if (width && height)
 			FrameGen::DLSSG::SetOptions(state == FgState::kRunning ? mode : 0, 0.0f, width, height);
-		FrameGen::DLSSG::NewFrame();  // next frame's token (Task 6 moves this to the Reflex frame start)
+		// DLSS-G needs Reflex on; real frames capped at refresh / multiplier (Dynamic: the driver paces, no cap)
+		const bool generating = state == FgState::kRunning;
+		if (refreshHz < 0) {
+			DXGI_SWAP_CHAIN_DESC d{};
+			refreshHz = D3D::swapChain && SUCCEEDED(D3D::swapChain->GetDesc(&d)) ? RefreshHz(d.OutputWindow) : 0;
+			logger::info("[{}] display refresh {} Hz", Id(), refreshHz);
+		}
+		Reflex::Request(Reflex::kFrameGen, generating ? 1 : 0);
+		Reflex::SetFrameLimitUs(FrameLimitUs(refreshHz, generating ? mode : 0));
 
 		if (state == FgState::kRunning) {
 			caps = FrameGen::DLSSG::Query(false);
@@ -268,6 +303,8 @@ public:
 	void FailedFrameBoundary() override
 	{
 		state = FgState::kFailed;
+		Reflex::Request(Reflex::kFrameGen, 0);
+		Reflex::SetFrameLimitUs(0);
 		if (FrameGen::DLSSG::Running())
 			FrameGen::DLSSG::SetOptions(0, 0.0f, width, height);
 	}
@@ -449,6 +486,7 @@ private:
 	FgState                                           state = FgState::kOff;
 	FrameGen::DLSSG::State                            caps{};
 	int                                               prevMode = 0, badFrames = 0;
+	int                                               refreshHz = -1;  // -1 = not read yet
 };
 
 static Feature::Registrar<FrameGeneration> reg;
