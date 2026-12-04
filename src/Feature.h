@@ -56,6 +56,9 @@ public:
 	// At most once per frame, enabled features only.
 	virtual void Prepass() {}
 	virtual bool UsesPrepass() const { return false; }  // true when Prepass does work (skips the RT unbind otherwise)
+	// Prepass runs in ascending order (stable: equal orders keep registration order). A feature that reads another
+	// feature's Prepass output this frame returns a higher number (ERGIVolume reads LLF's light list).
+	virtual int PrepassOrder() const { return 0; }
 	// Present, after the menu: per-frame bookkeeping (menu state, b6 settings). Every non-failed feature, enabled or not.
 	virtual void FrameBoundary() {}
 	// Present, for a feature that has failed (FrameBoundary no longer runs): undo code patches and drop object

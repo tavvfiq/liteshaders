@@ -119,7 +119,13 @@ void Feature::InstallHooksAll()
 
 void Feature::PrepassAll()
 {
-	for (auto* f : All())
+	// registration happens in static init, so the list is final by the first frame: sort it once
+	static const std::vector<Feature*> ordered = [] {
+		auto v = All();
+		std::ranges::stable_sort(v, {}, [](const Feature* a_f) { return a_f->PrepassOrder(); });
+		return v;
+	}();
+	for (auto* f : ordered)
 		if (f->enabled && !f->failed) {
 			PerfOverlay::Scope scope("Prepass", f->Id());
 			Guarded(f, "Prepass", [f] { f->Prepass(); });

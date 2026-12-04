@@ -30,6 +30,7 @@
 #include "ShaderCache.h"
 #include "ShaderCompiler.h"
 #include "SharedData.h"
+#include "Features/LightLimitFixGI.h"
 #include "Features/LightLimitFixLocalShadows.h"
 #include "Features/LinearLighting.h"
 
@@ -48,6 +49,7 @@ namespace
 		ShadowCaster = 1u << 3,
 		LocalShadow = 1u << 4,
 		Lightning = 1u << 5,
+		GIDynamic = LLFGI::kLightFlagGIDynamic,  // ERGIVolume: moving light (LightLimitFixGI.h); no LLF shader reads it
 		Initialised = 1u << 8,
 		Disabled = 1u << 9,
 		InverseSquare = 1u << 10,
@@ -586,6 +588,8 @@ private:
 	{
 		lightsData.clear();
 		roomNodes.clear();
+		giWorld.clear();
+		++giFrame;
 		auto* ssn = MainShadowSceneNode();
 		const auto addRoom = [&](RE::NiNode* a_node, LightData& a_light) {
 			if (!a_node)
@@ -655,8 +659,12 @@ private:
 				}
 			}
 			SetLightPosition(light, niLight->world.translate, true);
-			if ((light.color[0] + light.color[1] + light.color[2]) * light.fade > 1e-4f && light.radius > 1e-4f)
+			if (IsGIDynamic(a_bsLight, niLight))
+				light.lightFlags |= GIDynamic;
+			if ((light.color[0] + light.color[1] + light.color[2]) * light.fade > 1e-4f && light.radius > 1e-4f) {
 				lightsData.push_back(light);
+				giWorld.push_back(niLight->world.translate);
+			}
 		};
 		if (ssn) {
 			for (auto& e : ssn->GetRuntimeData().activeLights)
@@ -672,6 +680,7 @@ private:
 		if (roomNodes.empty())
 			for (auto& l : lightsData)
 				l.lightFlags &= ~PortalStrict;
+		UpdateGI();
 
 		lightCount = static_cast<std::uint32_t>(lightsData.size());
 		D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -811,6 +820,144 @@ private:
 	RE::NiPoint3                                 eyePosition{};
 	std::vector<LightData>                       lightsData;
 	std::unordered_map<RE::NiNode*, std::uint32_t> roomNodes;
+
+public:
+	// ---- ER GI Volume inputs (LightLimitFixGI.h), rebuilt every UpdateLights ----
+	std::vector<LLFGI::GILight> giLights;
+	std::vector<LLFGI::GIRoom>  giRooms;
+	bool                        giRoomsVerified = true;
+	std::uint32_t               giRoomsDropped = 0;
+
+private:
+	struct GIMotion
+	{
+		RE::NiPoint3  position;
+		std::uint64_t lastMove = 0;
+		std::uint64_t lastSeen = 0;
+		bool          moved = false;
+	};
+	static constexpr std::uint64_t kGIDynamicHoldFrames = 30;  // tools/test_er_gi_rooms.py DYNAMIC_HOLD_FRAMES
+	std::vector<RE::NiPoint3>                              giWorld;  // world position per lightsData entry
+	std::unordered_map<const RE::BSLight*, GIMotion>       giMotion;
+	std::uint64_t                                          giFrame = 0;
+	bool                                                   giRoomLogged = false;
+
+	// tools/test_er_gi_rooms.py is_dynamic: moved more than 1 unit within the last 30 frames, or under an actor
+	bool IsGIDynamic(const RE::BSLight* a_bsLight, RE::NiAVObject* a_niLight)
+	{
+		const auto& pos = a_niLight->world.translate;
+		auto [it, added] = giMotion.try_emplace(a_bsLight, GIMotion{ pos, 0, giFrame, false });
+		auto& m = it->second;
+		if (!added && m.position.GetDistance(pos) > 1.0f) {
+			m.lastMove = giFrame;
+			m.moved = true;
+		}
+		m.position = pos;
+		m.lastSeen = giFrame;
+		if (m.moved && giFrame - m.lastMove < kGIDynamicHoldFrames)
+			return true;
+		for (auto* n = a_niLight; n; n = n->parent)
+			if (auto* ref = n->GetUserData(); ref && ref->As<RE::Actor>())
+				return true;
+		return false;
+	}
+
+	// tools/test_er_gi_rooms.py pick_half_extent along candidate axes: a candidate box is accepted when its +-0.95 points
+	// along every axis are inside the engine's own room test and its +-1.05 points are outside
+	static bool BoxMatches(RE::BSMultiBoundNode* a_room, const RE::NiPoint3& a_center, const float a_half[3], const float a_axes[9])
+	{
+		for (int axis = 0; axis < 3; ++axis)
+			for (float sign : { -1.0f, 1.0f })
+				for (auto [scale, want] : { std::pair{ 0.95f, true }, std::pair{ 1.05f, false } }) {
+					const float  t = sign * scale * a_half[axis];
+					RE::NiPoint3 p{ a_center.x + t * a_axes[axis], a_center.y + t * a_axes[3 + axis], a_center.z + t * a_axes[6 + axis] };
+					if (a_room->QPointWithin(p) != want)
+						return false;
+				}
+		return true;
+	}
+
+	// tools/test_er_gi_rooms.py pick_box: size or size / 2, rotation or its transpose (neither is documented)
+	static bool MatchRoomBox(RE::BSMultiBoundRoom* a_room, LLFGI::GIRoom& a_out)
+	{
+		auto& bound = static_cast<RE::BSMultiBoundNode*>(a_room)->GetRuntimeData().multiBound;
+		auto* aabb = bound ? netimmerse_cast<RE::BSMultiBoundAABB*>(bound->data.get()) : nullptr;
+		if (!aabb)
+			return false;
+		auto* obb = netimmerse_cast<RE::BSMultiBoundOBB*>(aabb);
+		float rot[9]{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+		if (obb)
+			for (int r = 0; r < 3; ++r)
+				for (int c = 0; c < 3; ++c)
+					rot[3 * r + c] = obb->rotation.entry[r][c];
+		const float tr[9]{ rot[0], rot[3], rot[6], rot[1], rot[4], rot[7], rot[2], rot[5], rot[8] };
+		for (const float* axes : { static_cast<const float*>(rot), static_cast<const float*>(tr) })
+			for (float scale : { 1.0f, 0.5f }) {
+				const float half[3]{ aabb->size.x * scale, aabb->size.y * scale, aabb->size.z * scale };
+				if (BoxMatches(a_room, aabb->center, half, axes)) {
+					a_out.center[0] = aabb->center.x;
+					a_out.center[1] = aabb->center.y;
+					a_out.center[2] = aabb->center.z;
+					std::copy_n(half, 3, a_out.halfExtents);
+					std::copy_n(axes, 9, a_out.axes);
+					return true;
+				}
+			}
+		return false;
+	}
+
+	void UpdateGI()
+	{
+		giLights.clear();
+		giLights.reserve(lightsData.size());
+		for (std::size_t i = 0; i < lightsData.size(); ++i) {
+			const auto&     l = lightsData[i];
+			LLFGI::GILight  g{};
+			g.position[0] = giWorld[i].x;
+			g.position[1] = giWorld[i].y;
+			g.position[2] = giWorld[i].z;
+			g.radius = l.radius;
+			std::copy_n(l.color, 3, g.color);
+			g.fade = l.fade;
+			g.flags = l.lightFlags;
+			std::copy_n(l.roomFlags, 4, g.roomFlags);
+			g.localShadowIndex = (l.lightFlags & LocalShadow) ? static_cast<std::int32_t>(l.localShadowIndex) : -1;
+			giLights.push_back(g);
+		}
+		std::erase_if(giMotion, [&](const auto& a_e) { return a_e.second.lastSeen + 120 < giFrame; });
+
+		// room boxes: every frame (a few dozen rooms at most; no cache that could go stale across cells)
+		giRooms.clear();
+		giRoomsVerified = true;
+		giRoomsDropped = 0;
+		for (auto& [node, index] : roomNodes) {
+			if (index >= LLFGI::kMaxRooms) {
+				++giRoomsDropped;
+				continue;
+			}
+			auto* room = netimmerse_cast<RE::BSMultiBoundRoom*>(node);
+			if (!room)
+				continue;  // a portal's shared node: it has a room bit but no box
+			LLFGI::GIRoom r{};
+			r.index = index;
+			if (MatchRoomBox(room, r)) {
+				giRooms.push_back(r);
+				continue;
+			}
+			giRoomsVerified = false;
+			if (!std::exchange(giRoomLogged, true)) {
+				auto& bound = static_cast<RE::BSMultiBoundNode*>(room)->GetRuntimeData().multiBound;
+				auto* aabb = bound ? netimmerse_cast<RE::BSMultiBoundAABB*>(bound->data.get()) : nullptr;
+				logger::warn("[ERGIVolume] room '{}' box did not match the engine room test (shape {}, centre {} size {}): "
+							 "portal-strict lights get no GI bounce",
+					room->name.c_str(), aabb ? (netimmerse_cast<RE::BSMultiBoundOBB*>(aabb) ? "OBB" : "AABB") : "none",
+					aabb ? std::format("{:.0f},{:.0f},{:.0f}", aabb->center.x, aabb->center.y, aabb->center.z) : "-",
+					aabb ? std::format("{:.0f},{:.0f},{:.0f}", aabb->size.x, aabb->size.y, aabb->size.z) : "-");
+			}
+		}
+	}
+
+private:
 	StrictLightDataCB                            strict{}, uploaded{};
 	bool                                         strictValid = false;
 	RE::Setting*                                 magicLightSetting = nullptr;
@@ -970,4 +1117,17 @@ bool LLFIsLinearLight(const RE::NiLight* a_light)
 	return a_light && Feature::Registrar<LightLimitFix>::instance.hooksInstalled &&
 	       netimmerse_cast<RE::NiPointLight*>(const_cast<RE::NiLight*>(a_light)) &&
 	       (Ext(const_cast<RE::NiLight*>(a_light))->flags & (Initialised | Linear)) == (Initialised | Linear);
+}
+
+// ER GI Volume inputs (LightLimitFixGI.h)
+namespace LLFGI
+{
+	std::span<const GILight> Lights()
+	{
+		auto& l = Feature::Registrar<LightLimitFix>::instance;
+		return l.enabled && !l.failed ? std::span<const GILight>(l.giLights) : std::span<const GILight>{};
+	}
+	std::span<const GIRoom> Rooms() { return Feature::Registrar<LightLimitFix>::instance.giRooms; }
+	bool                    RoomsVerified() { return Feature::Registrar<LightLimitFix>::instance.giRoomsVerified; }
+	std::uint32_t           RoomsDropped() { return Feature::Registrar<LightLimitFix>::instance.giRoomsDropped; }
 }
