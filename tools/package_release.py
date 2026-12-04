@@ -30,14 +30,24 @@ def pack(src: pathlib.Path, out: pathlib.Path, allow_pdb: bool):
     return f"{digest}  {out.name}\n"
 
 
-# layout gate (0.10.1 / 0.10.2 shipped Shaders\ flattened to the root and every replica failed to open)
-tree = rel / "LiteShaders"
-required = ["SKSE/Plugins/CommunityShaders.dll", "Shaders/Lighting.hlsl", "Shaders/Utility.hlsl", "Shaders/LiteShaders/ERTonemap.hlsl"]
-missing = [r for r in required if not (tree / r).is_file()]
-stray = sorted(p.name for p in tree.iterdir() if p.name not in ("SKSE", "Shaders"))
-if missing or stray:
-    sys.exit(f"bad release layout: missing {missing}, unexpected at root {stray}")
+# layout gate (0.10.1 / 0.10.2 shipped Shaders\ flattened to the root and every replica failed to open; 0.29.0 adds the
+# DLSS DLL that NGX loads from Shaders/LiteShaders/NVIDIA, DECISIONS 78)
+REQUIRED = ["SKSE/Plugins/CommunityShaders.dll", "Shaders/Lighting.hlsl", "Shaders/Utility.hlsl", "Shaders/LiteShaders/ERTonemap.hlsl",
+            "Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll"]
 
-sums = pack(tree, rel / f"LiteShaders-{ver}.zip", allow_pdb=False)
-sums += pack(rel / "symbols", rel / f"LiteShaders-{ver}-symbols.zip", allow_pdb=True)
-(rel / "ARCHIVES.sha256").write_text(sums, encoding="utf-8")
+
+def layout_problems(tree: pathlib.Path) -> tuple[list[str], list[str]]:
+    """(missing required files, unexpected entries at the tree root)"""
+    missing = [r for r in REQUIRED if not (tree / r).is_file()]
+    stray = sorted(p.name for p in tree.iterdir() if p.name not in ("SKSE", "Shaders"))
+    return missing, stray
+
+
+if __name__ == "__main__":
+    tree = rel / "LiteShaders"
+    missing, stray = layout_problems(tree)
+    if missing or stray:
+        sys.exit(f"bad release layout: missing {missing}, unexpected at root {stray}")
+    sums = pack(tree, rel / f"LiteShaders-{ver}.zip", allow_pdb=False)
+    sums += pack(rel / "symbols", rel / f"LiteShaders-{ver}-symbols.zip", allow_pdb=True)
+    (rel / "ARCHIVES.sha256").write_text(sums, encoding="utf-8")

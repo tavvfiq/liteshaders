@@ -8,6 +8,16 @@ import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# shipped NVIDIA files (dist path under the mod root) and the pinned third_party/ file each must equal (DECISIONS 78)
+NVIDIA = {"Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll": "third_party/nvidia/dlss/bin/nvngx_dlss.dll",
+          "Shaders/LiteShaders/NVIDIA/DLSS-LICENSE.txt": "third_party/nvidia/dlss/LICENSE.txt",
+          "Shaders/LiteShaders/NVIDIA/NVAPI-LICENSE.txt": "third_party/nvidia/nvapi/License.txt"}
+
+
+def stale_nvidia(src: pathlib.Path) -> list[str]:
+    """Shipped NVIDIA files missing from src or differing from their pinned third_party/ copy."""
+    return [d for d, p in NVIDIA.items()
+            if not ((src / d).is_file() and (ROOT / p).is_file() and (src / d).read_bytes() == (ROOT / p).read_bytes())]
 
 
 def main() -> int:
@@ -25,8 +35,9 @@ def main() -> int:
     stale = [f.relative_to(ROOT / "package").as_posix() for f in sorted((ROOT / "package" / "Shaders").rglob("*"))
              if f.is_file() and not ((src / f.relative_to(ROOT / "package")).is_file() and
                                      (src / f.relative_to(ROOT / "package")).read_bytes() == f.read_bytes())]
+    stale += stale_nvidia(src)
     if stale:
-        print(f"dist is stale ({len(stale)} shader files differ from package/, e.g. {stale[:3]}); run xmake first")
+        print(f"dist is stale ({len(stale)} files differ from package/ or third_party/nvidia, e.g. {stale[:3]}); run xmake first")
         return 1
     # symbols go to a separate folder (ship-gate rule: no .pdb inside the mod tree); keep them for crash logs
     shutil.copytree(src, dst / "LiteShaders", ignore=shutil.ignore_patterns("*.pdb"))

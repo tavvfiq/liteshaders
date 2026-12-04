@@ -47,8 +47,17 @@ target("LiteShaders")
     add_cxflags("cl::/bigobj")
     set_pcxxheader("src/PCH.h")
     add_includedirs("src")
+    -- NVIDIA SDKs (DLSS / NGX, NVAPI): fetched and hash-pinned into third_party/, never committed (DECISIONS 78)
+    add_includedirs("third_party/nvidia/dlss/include", "third_party/nvidia/nvapi")
+    add_linkdirs("third_party/nvidia/dlss/lib", "third_party/nvidia/nvapi/lib")
+    add_links("nvsdk_ngx_d", "nvapi64")
     add_files("src/**.cpp")
     add_headerfiles("src/**.h")
+
+    before_build(function (target)
+        local ok = try { function () os.vrunv("python", {"-I", path.join(os.projectdir(), "tools", "fetch_nvidia.py"), "--check"}); return true end }
+        if not ok then raise("NVIDIA SDK files missing or wrong hash: run python -I tools/fetch_nvidia.py") end
+    end)
 
     -- dist/: mod-folder layout (SKSE/Plugins/*.dll + Shaders/) ready to zip or point MO2 at
     after_build(function (target)
@@ -66,6 +75,13 @@ target("LiteShaders")
         os.cp(target:targetfile(), path.join(dist, "SKSE", "Plugins"))
         local pdb = target:symbolfile()
         if pdb and os.isfile(pdb) then os.cp(pdb, path.join(dist, "SKSE", "Plugins")) end
+        -- NGX loads nvngx_dlss.dll from Data\Shaders\LiteShaders\NVIDIA (PathListInfo); the licences ship beside it
+        local nv = path.join(dist, "Shaders", "LiteShaders", "NVIDIA")
+        local tp = path.join(os.projectdir(), "third_party", "nvidia")
+        os.mkdir(nv)
+        os.cp(path.join(tp, "dlss", "bin", "nvngx_dlss.dll"), nv)
+        os.cp(path.join(tp, "dlss", "LICENSE.txt"), path.join(nv, "DLSS-LICENSE.txt"))
+        os.cp(path.join(tp, "nvapi", "License.txt"), path.join(nv, "NVAPI-LICENSE.txt"))
         print("dist -> %s", dist)
     end)
 target_end()
