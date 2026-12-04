@@ -1,6 +1,75 @@
 LiteShaders changelog
 =====================
 
+0.30.4 (2026-12-05) - Frame generation: one Streamline frame token per present (fix)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.3.
+  - 0.30.3 in game: frame generation runs (DebugQuery fg: state running, presented 2, capture ok), but Streamline
+    logged 4-9 errors a second (~6% of frames at the 72 fps cap): "Unable to find 'common' constants for frame N -
+    using last set for frame N-1", "Failed to find global tag kBufferTypeDepth / kBufferTypeMotionVectors", plus
+    "Out of order frame - will skip the present" and RSYNC drops (micro-stutter). A token was taken on every input
+    poll; a frame where the poll ran twice or not at all put its present on a different token than its constants
+    and tags. Now the token advances at most once per present (Bottled EnsureFrameToken), the capture takes one if
+    the poll did not run, Reflex sleeps once per frame. DebugQuery fg shows token / repeat / no-new-token counters.
+  - tools/test_framegen_wiring.py test_one_token_per_present; fgharness reports each present (2x/3x/4x still 2/3/4).
+  Install: copy releases/0.30.4/LiteShaders over the previous install. No shader change.
+
+0.30.3 (2026-12-05) - Frame generation now captures its inputs (fix)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.2.
+  - 0.30.2 in game named the cause: "inputs not captured: engine kFRAMEBUFFER has no texture". Under the proxy the
+    engine keeps only the render-target view it made from the swap chain's buffer, so the hudless copy never ran and
+    frame generation stayed at "needs ER Temporal AA or DLSS" forever. D3D::GetTarget now takes the texture from the
+    view when the engine left it null (every caller benefits; non-owning, the view keeps it alive).
+  - tools/test_framegen_wiring.py test_framebuffer_texture_from_rtv.
+  Install: copy releases/0.30.3/LiteShaders over the previous install. No shader change.
+
+0.30.2 (2026-12-05) - Frame generation: say why the inputs are not captured (diagnostic)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.1.
+  - 0.30.1 in game (log 06:24-06:34): proxy active, Streamline loaded, DLSS-G status ok (max 5, dynamic, VSync), ER TAA
+    active with DLSS DLAA resolving, but the state never reached "running": it stayed at "needs ER Temporal AA or DLSS"
+    in every world frame, so no frame was generated. The capture step had six silent exits.
+  - Every capture miss now has a reason: logged once per change ("[FrameGeneration] inputs not captured: <why>"),
+    shown in the menu under State and in DebugQuery "fg" ("capture: ..."). No behaviour change.
+  Install: copy releases/0.30.2/LiteShaders over the previous install. No shader change.
+
+0.30.1 (2026-12-05) - Frame generation review fixes (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.0. Whole-branch review (fresh reviewer, opus):
+  0 Critical, 2 Important, 12 Minor; fixed: Reflex / status rule, plus 3 re-graded (crash, depth, logging).
+  - Reflex stays on while a frame generation mode is chosen, menus included, so the first frame after closing a menu
+    already carries Reflex; a DLSS-G status error must last 60 running frames (was 3) before the feature fails, and
+    the count restarts outside running. Before, one inventory close could plausibly disable it for the session.
+  - Depth input: the output-merger targets are unbound before the depth copy (a still-bound kMAIN depth target made
+    D3D11 drop the depth SRV: zero depth to DLSS-G).
+  - The proxy Present no longer records a copy from a missing backbuffer after a failed resize (crash).
+  - Every frame-generation state change is logged ("[FrameGeneration] state ...").
+  - fgharness --fail-at: after the failed Create, the game's own D3D11 DISCARD chain is created on the same window and
+    presents (the reviewer's flip-then-blt concern; passes at every stage).
+  Install: copy releases/0.30.1/LiteShaders over the previous install. No shader change.
+
+0.30.0 (2026-12-05) - NEW: NVIDIA Frame Generation (off by default, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.1. Branch dlss-phase3.
+  - Design docs/DLSS_FRAMEGEN_DESIGN.md (Phase 3 + update), plan docs/superpowers/plans/2026-12-05-dlss-phase3-framegen.md.
+  - Menu Post-processing > NVIDIA Frame Generation: DLSS Frame Generation through Streamline 2.14.16. Modes Off / 2x /
+    3x / 4x / Dynamic (only those the GPU and driver offer). A startup switch: when enabled in the saved settings the
+    game's D3D11CreateDeviceAndSwapChain import is hooked and the game gets a D3D11 device plus a proxy swap chain;
+    every Present copies the frame into a D3D12 flip swap chain that DLSS-G presents on. Exclusive fullscreen, a
+    non-NVIDIA GPU or no DLSS-G support: plain D3D11 swap chain, reason in the menu. Turning it on / off applies at
+    the next game start.
+  - Inputs captured before the HUD (MenuManager::DrawInterfaceStart): the frame (hudless colour), the ER TAA motion
+    vectors, the raw engine depth (FGDepthCS -> R32F; Reverse-Z flagged), camera constants from the PerFrame matrices.
+    Needs ER Temporal AA or NVIDIA DLSS on (their plumbing renders the motion vectors); menu says so otherwise.
+  - Reflex moves to Streamline while the proxy runs (DLSS-G requires it); DLSS and frame generation each request a
+    mode, the highest wins. Real frames capped at refresh / multiplier (144 Hz: 2x 13889 us); Dynamic uncapped.
+    VSync forced on while frame generation runs. Menus / loading screens suspend it (memory kept); Off frees it.
+  - Menu / overlay: frames shown per game frame, DLSS-G VRAM estimate + proxy memory, over-budget warning (warn only,
+    one log line per episode). DebugQuery "fg" (state) and "fg dump" (hudless / depth / motion inputs as .dds).
+  - Ships sl.interposer / sl.common / sl.dlss_g / sl.reflex / sl.pcl / nvngx_dlssg.dll + Streamline and Reflex licences
+    in Shaders\LiteShaders\NVIDIA (pinned per file in tools/nvidia_pins.json). Streamline loads only when the
+    feature is enabled, after its NVIDIA signature is verified.
+  - tools/fgharness (no game): proxy present / resize / refcounts, forced failure at each creation stage, DLSS-G
+    2x/3x/4x presenting 2/3/4 frames. Tests: test_framegen_math (9), test_framegen_wiring (12).
+  Not checked in game. Install: copy releases/0.30.0/LiteShaders over the previous install. No replaced shader
+  changed (no shader-cache rebuild).
+
 0.29.1 (2026-12-04) - DLSS review fixes (off by default, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.29.0. Whole-branch review (fresh reviewer): 4 Important fixed.
   - DLSS no longer sits at "ready" doing nothing when the ER Temporal AA plumbing cannot run (ER TAA failed, its hooks

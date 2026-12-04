@@ -11,7 +11,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # shipped NVIDIA files (dist path under the mod root) and the pinned third_party/ file each must equal (DECISIONS 78)
 NVIDIA = {"Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll": "third_party/nvidia/dlss/bin/nvngx_dlss.dll",
           "Shaders/LiteShaders/NVIDIA/DLSS-LICENSE.txt": "third_party/nvidia/dlss/LICENSE.txt",
-          "Shaders/LiteShaders/NVIDIA/NVAPI-LICENSE.txt": "third_party/nvidia/nvapi/License.txt"}
+          "Shaders/LiteShaders/NVIDIA/NVAPI-LICENSE.txt": "third_party/nvidia/nvapi/License.txt",
+          # Streamline runtime for frame generation (0.30.0), from the pinned SDK zip (files_in_extract pins)
+          "Shaders/LiteShaders/NVIDIA/sl.interposer.dll": "third_party/nvidia/streamline/sdk/bin/x64/sl.interposer.dll",
+          "Shaders/LiteShaders/NVIDIA/sl.common.dll": "third_party/nvidia/streamline/sdk/bin/x64/sl.common.dll",
+          "Shaders/LiteShaders/NVIDIA/sl.dlss_g.dll": "third_party/nvidia/streamline/sdk/bin/x64/sl.dlss_g.dll",
+          "Shaders/LiteShaders/NVIDIA/sl.reflex.dll": "third_party/nvidia/streamline/sdk/bin/x64/sl.reflex.dll",
+          "Shaders/LiteShaders/NVIDIA/sl.pcl.dll": "third_party/nvidia/streamline/sdk/bin/x64/sl.pcl.dll",
+          "Shaders/LiteShaders/NVIDIA/nvngx_dlssg.dll": "third_party/nvidia/streamline/sdk/bin/x64/nvngx_dlssg.dll",
+          "Shaders/LiteShaders/NVIDIA/STREAMLINE-LICENSE.txt": "third_party/nvidia/streamline/sdk/license.txt",
+          "Shaders/LiteShaders/NVIDIA/REFLEX-LICENSE.txt": "third_party/nvidia/streamline/sdk/bin/x64/reflex.license.txt"}
 
 
 def stale_nvidia(src: pathlib.Path) -> list[str]:

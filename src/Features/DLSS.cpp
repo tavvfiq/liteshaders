@@ -156,7 +156,7 @@ public:
 							  "clocks up (more power). Runs only while DLSS is on.");
 		ImGui::Text("Reflex: %s", Reflex::Status());
 		static constexpr const char* kGSync[] = { "unknown", "not available", "capable, not active", "active" };
-		ImGui::Text("G-SYNC (NVIDIA driver report): %s", kGSync[std::clamp(Reflex::GSync() + 1, 0, 3)]);
+		ImGui::Text("G-SYNC (NVIDIA driver report): %s", Reflex::UsesStreamline() ? "unknown (frame generation proxy)" : kGSync[std::clamp(Reflex::GSync() + 1, 0, 3)]);
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("What the driver reports for the game's window. Frame generation pacing (a later version) uses it; "
 							  "a borderless window may read \"not active\" even on a G-SYNC display.");
@@ -200,7 +200,7 @@ public:
 			status = "waiting: " + TemporalHost::WhyUnavailable();  // no silent "ready" without jitter / resolve site
 		if (on)
 			Reflex::Init(D3D::device, D3D::swapChain);  // once
-		Reflex::SetMode(on ? settings.reflex : 0);
+		Reflex::Request(Reflex::kDLSS, on ? settings.reflex : 0);
 		if (!on && handle)
 			ReleaseFeature();  // turned off: free the DLSS feature's VRAM, keep NGX loaded
 		if (!on && !failed)
@@ -210,7 +210,7 @@ public:
 	void FailedFrameBoundary() override
 	{
 		TemporalHost::SetResolver(nullptr);
-		Reflex::SetMode(0);
+		Reflex::Request(Reflex::kDLSS, 0);
 		if (handle)
 			ReleaseFeature();
 	}

@@ -16,7 +16,7 @@ local commonlibsse_ng_dir = os.getenv("COMMONLIBSSE_NG_DIR") or path.join(os.scr
 includes(path.join(commonlibsse_ng_dir, "xmake.lua"))
 
 set_project("LiteShaders")
-set_version("0.29.1")
+set_version("0.30.4")
 set_license("GPL-3.0-or-later")
 
 set_languages("c++23")
@@ -42,13 +42,13 @@ target("LiteShaders")
         description = "Personal Community-Shaders-style shader framework (derived from Community Shaders, GPL-3.0)"
     })
     add_packages("imgui", "microsoft-detours", "nlohmann_json")
-    add_syslinks("d3d11", "d3dcompiler", "dxgi", "dxguid", "user32")
+    add_syslinks("d3d11", "d3d12", "d3dcompiler", "dxgi", "dxguid", "user32", "ole32", "wintrust", "crypt32")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
     add_cxflags("cl::/bigobj")
     set_pcxxheader("src/PCH.h")
     add_includedirs("src")
     -- NVIDIA SDKs (DLSS / NGX, NVAPI): fetched and hash-pinned into third_party/, never committed (DECISIONS 78)
-    add_includedirs("third_party/nvidia/dlss/include", "third_party/nvidia/nvapi")
+    add_includedirs("third_party/nvidia/dlss/include", "third_party/nvidia/nvapi", "third_party/nvidia/streamline/sdk/include")
     add_linkdirs("third_party/nvidia/dlss/lib", "third_party/nvidia/nvapi/lib")
     add_links("nvsdk_ngx_d", "nvapi64")
     add_files("src/**.cpp")
@@ -82,6 +82,14 @@ target("LiteShaders")
         os.cp(path.join(tp, "dlss", "bin", "nvngx_dlss.dll"), nv)
         os.cp(path.join(tp, "dlss", "LICENSE.txt"), path.join(nv, "DLSS-LICENSE.txt"))
         os.cp(path.join(tp, "nvapi", "License.txt"), path.join(nv, "NVAPI-LICENSE.txt"))
+        -- Streamline runtime for frame generation (0.30.0): interposer, core, DLSS-G, Reflex, PCL + NVIDIA's DLSS-G DLL.
+        -- Streamline's own nvngx_dlss.dll is NOT shipped: the DLSS SDK copy above is the one NGX loads.
+        local slbin = path.join(tp, "streamline", "sdk", "bin", "x64")
+        for _, f in ipairs({"sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"}) do
+            os.cp(path.join(slbin, f), nv)
+        end
+        os.cp(path.join(tp, "streamline", "sdk", "license.txt"), path.join(nv, "STREAMLINE-LICENSE.txt"))
+        os.cp(path.join(slbin, "reflex.license.txt"), path.join(nv, "REFLEX-LICENSE.txt"))
         print("dist -> %s", dist)
     end)
 target_end()
@@ -105,5 +113,27 @@ target("nvspike")
         os.cp(path.join(sl, "*.dll"), dir)  -- sl.*.dll + nvngx_dlss(g).dll (Streamline's own copies)
         os.cp(path.join(os.projectdir(), "third_party", "nvidia", "dlss", "bin", "nvngx_dlss.dll"), dir)  -- pinned DLSS SDK copy wins
         os.mkdir(path.join(dir, "empty"))
+    end)
+target_end()
+
+-- fgharness: standalone test of the frame-generation presenter (src/FrameGen, plan 2026-12-05-dlss-phase3-framegen
+-- Tasks 3 + 5). Not built by default, never shipped. Needs third_party/nvidia (python -I tools/fetch_nvidia.py).
+--   xmake build -y fgharness && build/windows/x64/releasedbg/fgharness.exe [--fail-at <stage>]
+target("fgharness")
+    set_default(false)
+    set_kind("binary")
+    set_runtimes("MD")
+    add_files("tools/fgharness/main.cpp", "src/FrameGen/*.cpp")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+    add_includedirs("src", "third_party/nvidia/streamline/sdk/include")
+    add_syslinks("d3d11", "d3d12", "dxgi", "dxguid", "user32", "ole32", "wintrust", "crypt32")
+    after_build(function (target)
+        local dir = target:targetdir()
+        local tp = path.join(os.projectdir(), "third_party", "nvidia")
+        local slbin = path.join(tp, "streamline", "sdk", "bin", "x64")
+        for _, f in ipairs({"sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"}) do
+            os.cp(path.join(slbin, f), dir)
+        end
+        os.cp(path.join(tp, "dlss", "bin", "nvngx_dlss.dll"), dir)
     end)
 target_end()

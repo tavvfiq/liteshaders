@@ -7,6 +7,7 @@
 #include "Features/SkySync.h"
 #include "Features/TruePBR.h"
 #include "Log.h"
+#include "Features/FrameGeneration.h"
 
 void SubsurfaceScattering_DataLoaded();  // Features/SubsurfaceScattering.cpp
 
@@ -52,6 +53,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	Config::Load();
 	Log::SetDebug(Config::Get().debugLog);
 	Feature::LoadAll();
+	NvFrameGen::InstallStartupHook();  // before the renderer creates its device; settings decide
 	const auto& core = Config::Get();
 	logger::info("config: replaceShaders={} postProcess={} hotReload={} throttleWaterCubemap={} menuKey={:#x} perfOverlay={} perfOverlayKey={:#x}", core.replaceShaders, core.postProcess, core.shaderHotReload, core.throttleWaterCubemap, core.menuKey, core.perfOverlay, core.perfOverlayKey);
 

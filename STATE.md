@@ -5,8 +5,11 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.29.1 (CURRENT.txt). NVIDIA DLSS Phase 1: DLAA via NGX + NVAPI Reflex + review fixes (off by default,
-merged to master; runs in game: NGX + DLAA + Reflex start clean, user reports higher FPS; image checks pending). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box mismatch warning; look / cost unchecked). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
+**Version:** 0.30.4 (CURRENT.txt). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
+fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
+mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
+untested in game.
 
 **Last known good:**
 - Whole build, user-confirmed: `releases/0.15.0/` (deferred main path, 2026-12-03). Oldest snapshot kept is 0.13.0;
@@ -34,20 +37,28 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
-1. Install `releases/0.29.1/` (no shader-cache rebuild needed for 0.29.x; 0.28.x changed Lighting / RunGrass, so
-   delete `ShaderCache\LiteShaders\` if coming from 0.27.x). DLSS Phase 1 checks (plan Task 9), menu
-   Post-processing > NVIDIA DLSS, enable:
-   a. Log: `[DLSS] NVIDIA adapter`, `[DLSS] NGX ready`, `[DLSS] loaded ...\Shaders\LiteShaders\NVIDIA\nvngx_dlss.dll`
-      (a warning means another mod's nvngx_dlss.dll in the Skyrim folder won), `[DLSS] DLAA WxH ...`; a menu status
-      "waiting: ..." names what blocks the ER TAA plumbing,
-      `[Reflex] NVAPI ready ... G-SYNC <state>`, `[Reflex] mode on`; no `[error]`. Debug query `dlss`.
-   b. Debug view "Motion vectors": third person, run and swing a weapon (character + blade coloured, still background
-      black), grass shows wind motion. Pan the camera with the view off: trails / smear = wrong jitter or MV sign
-      (DECISIONS 79), report it.
-   c. Ghosting A/B on the two user cases (character swing, running through grass): DLSS vs ER TAA vs Bottled DLAA.
-   d. Perf overlay: "DLSS" GPU ms (spike: ~0.7 ms at 1080p), VRAM line with DLSS off / on.
-   e. Reflex on vs off at the same FPS: feel, no stutter.
-   Results decide the Phase 2 (upscaling) plan.
+1. Frame generation 2x works in game on 0.30.4 (2026-12-05, user: smooth, no input lag felt, no HUD smear; 0 SL errors).
+   Remaining checks: 3x / 4x / Dynamic, inventory / map / loading / fast travel, VRAM warning, Steam overlay (below).
+   History: frame generation did NOT run in 0.30.1 (log 2026-12-05 06:24: state stuck at "needs ER Temporal AA or DLSS" with
+   ER TAA + DLSS on). Install `releases/0.30.2/`, enable 2x, load a save, walk 10 s, then send the log lines
+   `[FrameGeneration] inputs not captured: ...` (or DebugQuery `fg`, line "capture:"). That names the failing step.
+   Then continue with the checks below. Install `releases/0.30.2/` (no replaced shader changed; no shader-cache rebuild). Frame generation checks (plan
+   Task 9), menu Post-processing > NVIDIA Frame Generation (needs ER Temporal AA or NVIDIA DLSS on), enable, restart:
+   a. Log: `[FrameGeneration] Streamline loaded`, `D3D11CreateDeviceAndSwapChain hooked (previous target in <module>)`,
+      `frame generation proxy active: WxH ...`, shared texture sizes, `DLSS-G state: status 0x0`, `[Reflex] Streamline
+      backend`; no refused-IID spam. Menu: offered modes, Dynamic present or not. Debug query `fg`.
+   b. Grass: DLSS menu debug view "Motion vectors" while wind moves grass (colour on blades = ok).
+   c. Debug query `fg dump` in a lit exterior with the HUD up: `LiteShaders_dumps/fg_hudless.dds` tonemapped and
+      sharpened like the screen, with no HUD / compass / crosshair.
+   d. 2x / 3x / 4x / Dynamic: menu "Frames shown per game frame" 2 / 3 / 4 / varies; no tearing; HUD clean.
+   e. Inventory, map, console, loading screen, fast travel: no warped frames entering / leaving, no hitch on close.
+   f. Fast camera turns, FG off vs 2x: memory line, over-budget warning, stutter felt; Off frees memory (restart
+      removes the proxy).
+   g. Steam overlay and ShadowPlay still work (or note which does not).
+   Not yet done from 0.29.1: ghosting A/B, camera-pan smear check, perf-overlay DLSS ms. Results decide fixes and
+   the Phase 2 (upscaling) plan. If the game fails to start with frame generation on: delete the
+   "FrameGeneration" entry in `Data\SKSE\Plugins\LiteShaders\Settings.json` (or set its enabled false) and report
+   the log.
 2. ER GI Volume (menu Lighting > Elden Ring GI Volume, enable; needs Light Limit Fix, sun bounce also Skylighting):
    debug view "GI only" in a torch-lit inn, a dungeon with rooms (no bounce behind a wall), Vyn at midday (shaded side
    of a house), carry a torch (bounce follows), walk 1000 units (no pop); perf overlay "ER GI Volume" <= 0.5 ms.

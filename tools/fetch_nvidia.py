@@ -3,6 +3,8 @@
 #   python -I tools/fetch_nvidia.py            download what is missing or wrong, verify every file
 #   python -I tools/fetch_nvidia.py --check    exit 0 only if every pinned file is present with its hash (xmake before_build)
 #   python -I tools/fetch_nvidia.py --pin      (maintainer) download every URL and write its hash into the pins file
+#   python -I tools/fetch_nvidia.py --pin-extract  (maintainer) hash the files_in_extract entries of already-extracted,
+#                                              hash-verified zips (no download) into the pins file
 # A download goes to <dest>.part, is hashed, and only then renamed into place; zips extract only inside their folder.
 import hashlib
 import json
@@ -54,8 +56,20 @@ def load_pins() -> dict:
 
 
 def check(pins: dict, root: pathlib.Path = ROOT) -> list[str]:
-    """Pinned files that are missing or whose hash differs."""
-    return [p["dest"] for p in pins["files"] if not verify(root / p["dest"], p["sha256"])]
+    """Pinned files that are missing or whose hash differs, including files pinned inside an extracted zip."""
+    bad = [p["dest"] for p in pins["files"] if not verify(root / p["dest"], p["sha256"])]
+    for p in pins["files"]:
+        for f in p.get("files_in_extract", []):
+            rel = f"{p['extract']}/{f['path']}"
+            if not verify(root / rel, f["sha256"]):
+                bad.append(rel)
+    return bad
+
+
+def needs_extract(p: dict, root: pathlib.Path = ROOT) -> bool:
+    """A zip pin is (re-)extracted when its marker is missing or names another zip hash (the pin changed)."""
+    marker = root / p["extract"] / ".extracted"
+    return not marker.is_file() or marker.read_text(encoding="utf-8").strip() != p["sha256"]
 
 
 # curl (Windows 10+ ships curl.exe): this machine's Python 3.10 cannot verify GitHub's certificate chain through urllib;
@@ -81,7 +95,7 @@ def fetch(pins: dict) -> int:
                 bad += 1
                 continue
             print(f"ok {p['dest']}")
-        if p.get("extract") and not (ROOT / p["extract"] / ".extracted").is_file():
+        if p.get("extract") and needs_extract(p):
             if not extract(dest, ROOT / p["extract"]):
                 print(f"REFUSED zip with paths outside {p['extract']}: {dest}")
                 bad += 1
@@ -101,10 +115,27 @@ def pin(pins: dict) -> None:
     PINS.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
 
 
+def pin_extract(pins: dict) -> None:
+    """Hash every files_in_extract entry from its extracted zip; the zip itself must match its pin first."""
+    for p in pins["files"]:
+        if not p.get("files_in_extract"):
+            continue
+        if not verify(ROOT / p["dest"], p["sha256"]) or needs_extract(p):
+            sys.exit(f"{p['dest']} not present / extracted with its pinned hash; run fetch first")
+        for f in p["files_in_extract"]:
+            f["sha256"] = sha256(ROOT / p["extract"] / f["path"])
+            print(f"{f['sha256']}  {p['extract']}/{f['path']}")
+    PINS.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
     pins = load_pins()
     if "--pin" in sys.argv:
         pin(pins)
+        pin_extract(pins)
+        sys.exit(0)
+    if "--pin-extract" in sys.argv:
+        pin_extract(pins)
         sys.exit(0)
     if "--check" in sys.argv:
         missing = check(pins)

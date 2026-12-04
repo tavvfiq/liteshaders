@@ -31,9 +31,10 @@ def pack(src: pathlib.Path, out: pathlib.Path, allow_pdb: bool):
 
 
 # layout gate (0.10.1 / 0.10.2 shipped Shaders\ flattened to the root and every replica failed to open; 0.29.0 adds the
-# DLSS DLL that NGX loads from Shaders/LiteShaders/NVIDIA, DECISIONS 78)
+# DLSS DLL that NGX loads from Shaders/LiteShaders/NVIDIA, DECISIONS 78; 0.30.0 the Streamline interposer + DLSS-G runtime)
 REQUIRED = ["SKSE/Plugins/CommunityShaders.dll", "Shaders/Lighting.hlsl", "Shaders/Utility.hlsl", "Shaders/LiteShaders/ERTonemap.hlsl",
-            "Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll"]
+            "Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll", "Shaders/LiteShaders/NVIDIA/sl.interposer.dll",
+            "Shaders/LiteShaders/NVIDIA/nvngx_dlssg.dll"]
 
 
 def layout_problems(tree: pathlib.Path) -> tuple[list[str], list[str]]:

@@ -45,6 +45,38 @@ def test_check_reports_missing():
         assert sorted(missing) == ["third_party/nvidia/x/a.h", "third_party/nvidia/x/b.lib"], missing
 
 
+def test_extracted_file_hash_mismatch_fails():
+    # files shipped out of an extracted zip are pinned one by one (Phase 3 ships Streamline's runtime DLLs)
+    with tempfile.TemporaryDirectory() as d:
+        root = pathlib.Path(d)
+        z = root / "third_party/nvidia/s/sdk.zip"
+        z.parent.mkdir(parents=True)
+        z.write_bytes(b"zip")
+        inner = root / "third_party/nvidia/s/sdk/bin/x64/sl.interposer.dll"
+        inner.parent.mkdir(parents=True)
+        inner.write_bytes(b"pinned dll")
+        pins = {"files": [{"url": "https://example.invalid/z", "dest": "third_party/nvidia/s/sdk.zip",
+                           "sha256": hashlib.sha256(b"zip").hexdigest(), "extract": "third_party/nvidia/s/sdk",
+                           "files_in_extract": [{"path": "bin/x64/sl.interposer.dll",
+                                                 "sha256": hashlib.sha256(b"pinned dll").hexdigest()}]}]}
+        assert fn.check(pins, root=root) == []
+        inner.write_bytes(b"altered dll")
+        assert fn.check(pins, root=root) == ["third_party/nvidia/s/sdk/bin/x64/sl.interposer.dll"]
+
+
+def test_marker_hash_mismatch_reextracts():
+    # a re-pinned zip must be extracted again: the marker holds the zip hash it was extracted from
+    with tempfile.TemporaryDirectory() as d:
+        root = pathlib.Path(d)
+        p = {"dest": "third_party/nvidia/s/sdk.zip", "sha256": "a" * 64, "extract": "third_party/nvidia/s/sdk"}
+        assert fn.needs_extract(p, root)  # no marker
+        (root / p["extract"]).mkdir(parents=True)
+        (root / p["extract"] / ".extracted").write_text("b" * 64, encoding="utf-8")
+        assert fn.needs_extract(p, root)  # extracted from another zip
+        (root / p["extract"] / ".extracted").write_text("a" * 64, encoding="utf-8")
+        assert not fn.needs_extract(p, root)
+
+
 def test_zip_slip_rejected():
     import zipfile
     with tempfile.TemporaryDirectory() as d:

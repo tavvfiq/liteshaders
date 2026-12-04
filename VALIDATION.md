@@ -928,3 +928,57 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   GI bounce there). Look, cost and tuning not reported yet.
 - User 2026-12-05: "tested DLSS and it works fine"; motion-vector debug view: character and weapon coloured, background
   black when still and coloured while the camera moves (camera motion), as expected. Grass wind not reported.
+
+## 0.30.0 (2026-12-05) - NVIDIA Frame Generation (branch dlss-phase3)
+- Suite: test_framegen_math 9/9, test_framegen_wiring 12/12, test_dlss_math 9/9, test_dlss_wiring 4/4, test_fetch_nvidia 6/6,
+  test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11; compile_test --only FrameGen 1/1 (+ path
+  check: RED "FGDepthCS.hlsl does not exist" before the file), --only DLSS 2/2. xmake -y ok, 0 warnings.
+- tools/fgharness (no game, RTX 5070, driver 617.42): proxy create / 300 frames / ResizeBuffers 1600x900 + 100 frames /
+  GetBuffer refcount / IDXGISwapChain1 refused / GetDevice: PASS; --fail-at sl-load, d3d11, d3d12, swapchain, interop:
+  E_FAIL, stage named, nothing written: PASS; --dlssg: 2x / 3x / 4x presented 2 / 3 / 4, status ok, 0 tag / constant /
+  Present failures, DLSS-G VRAM estimate 127 / 131 / 136 MB at 1280x720; Dynamic status ok (presented 1: harness renders
+  above refresh). Output recorded in tools/fgharness/README.md.
+- Found with Streamline's verbose log while getting --dlssg to generate: SL hooks fire without a device if a queue is
+  created before slSetD3DDevice (fixed: set right after D3D12CreateDevice); DLSS-G stays at 1 frame for an unfocused
+  window ("DLSS-G disabled: window not focused").
+- Streamline pins: the 8 shipped files (6 DLLs + 2 licences) hashed inside the pinned zip and byte-compared with the zip
+  entries; release tree NVIDIA files = pins (stale_nvidia == []). Authenticode via PowerShell unavailable on this
+  machine; sl::security::verifyEmbeddedSignature checks sl.interposer.dll at load (harness: "signed by NVIDIA and the
+  signature was verified" for every SL plugin).
+- DLL version resource 0.30.0.0. validate_release_tree (skyrim-ship-gate script) PASS. LiteShaders-0.30.0.zip sha256
+  df005d92a89ddbff944329f6e2430a547bd2a18550cde1d8f65da5686c257440 (414 files). In game: untested.
+
+## 0.30.1 (2026-12-05) - frame generation review fixes
+- Whole-branch review (fresh reviewer, opus): 0 Critical, 2 Important, 12 Minor. RED -> GREEN: test_framegen_wiring
+  12/17 -> 17/17 (test_reflex_on_while_mode_on, test_bad_status_needs_sustained_run, test_state_changes_logged,
+  test_depth_srv_unbinds_om, test_present_without_backbuffer_safe).
+- Review Important 2 (flip chain then legacy chain on the same HWND): fgharness --fail-at now creates the game's D3D11
+  DISCARD chain on the same window after the failed Create and presents 10 frames: PASS at sl-load, d3d11, d3d12,
+  swapchain, interop on the unchanged Create order (no code change; DECISIONS 85).
+- Suite: test_framegen_math 9/9, test_framegen_wiring 17/17, test_dlss_math 9/9, test_dlss_wiring 4/4, test_fetch_nvidia 6/6,
+  test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11. xmake -y ok, 0 warnings. fgharness PASS;
+  --dlssg 2x/3x/4x presented 2/3/4 (one earlier run presented 1 at every mode with the harness window unfocused,
+  DLSS-G's focus rule; rerun with focus PASS).
+- DLL version resource 0.30.1.0; NVIDIA files = pins. validate_release_tree PASS; LiteShaders-0.30.1.zip sha256
+  09387c24eb5c18dbdcca58e6fa51d5950601b8fccbd48c388b0f7ce4528e61aa (414 files). In game: untested.
+
+## 0.30.1 in game + 0.30.2 (2026-12-05)
+- 0.30.1 log (user, 06:24-06:34, Reverse-Z on, ER TAA + DLSS DLAA on, FG 2x): Streamline loaded, IAT hook previous
+  target system d3d11, proxy active 2560x1440 (56.2 MB), Reflex Streamline backend on + boost, DLSS-G status ok (max
+  generated 5, dynamic, VSync), 144 Hz. State "suspended" in menus and "needs ER Temporal AA or DLSS" in the world;
+  0 "state running" lines: frame generation never generated. User: "feels not working".
+- 0.30.2: capture misses named (test_capture_misses_named RED -> GREEN, wiring 18/18). xmake -y ok, 0 warnings.
+  In game: pending (the reason line decides the fix).
+- 0.30.2 in game (06:40, DLSS off, ER TAA on, FG 2x): log + DebugQuery fg "capture: engine kFRAMEBUFFER has no texture",
+  inputs 0x0, presented 0. 0.30.3: D3D::GetTarget recovers the texture from the RTV (test_framebuffer_texture_from_rtv
+  RED -> GREEN, wiring 19/19); xmake -y ok, 0 warnings. In game: pending.
+- 0.30.3 in game (06:43, ER TAA + DLSS on, FG 2x, 144 Hz): fg "state running, presented 2, capture: ok"; options mode 1,
+  Reflex frame limit 13889 us, DLSS-G VRAM estimate 394 MB, proxy 98 MB. Streamline errors steady 4-9/s (610 in ~2 min):
+  missing 'common' constants for frame N (using N-1), missing depth / MV tags, out-of-order presents, RSYNC drops.
+- 0.30.4: one token per present (test_one_token_per_present RED -> GREEN, wiring 20/20); fgharness --dlssg 2/3/4 PASS;
+  xmake -y ok, 0 warnings. In game: pending.
+- 0.30.4 in game (06:49-06:52, ER TAA on, DLSS toggled on/off by the user in the menu, FG 2x, 144 Hz): fg "state
+  running, presented 2, capture ok"; frame tokens 12788, repeat calls in a frame 3567 (~28% of frames poll input twice:
+  the 0.30.3 cause), presents without a new token 2; 0 Streamline errors / skipped presents (0.30.3: 610 in ~2 min).
+  DLSS on/off while generating: DLAA rebuilt cleanly, Reflex on <-> on + boost. User: "smooth, no input lag at 2x,
+  no HUD smear so far". Not yet: 3x / 4x / Dynamic, menus / loading / fast travel, VRAM warning, overlays.

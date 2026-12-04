@@ -1,6 +1,6 @@
 # LiteShaders
 
-Version 0.29.1 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
+Version 0.30.4 (source of truth: `CURRENT.txt`; history in `CHANGELOG.txt`).
 
 Personal-use, simpler Community-Shaders-style SKSE framework for Skyrim SE 1.5.97 / AE 1.6.x / AE 1.7.x.
 Derived from Community Shaders (Bottled Shaders fork) — hook sites, replica HLSL and descriptor
@@ -22,6 +22,12 @@ handling come from their research. GPL-3.0-or-later. Not for redistribution as a
   resolve, through NVIDIA NGX on the game's D3D11 device, plus NVIDIA Reflex low latency and a G-SYNC readout.
   Uses the ER Temporal AA jitter / motion-vector plumbing. `nvngx_dlss.dll` (DLSS SDK 310.9.16) ships in
   `Shaders\LiteShaders\NVIDIA` with NVIDIA's licence; building needs `python -I tools/fetch_nvidia.py` first.
+- **NVIDIA Frame Generation** (off by default, RTX 40 series or newer, borderless / windowed): DLSS Frame Generation
+  2x / 3x / 4x / Dynamic through NVIDIA Streamline. A startup switch: the game's D3D11 swap chain is replaced by a
+  D3D12 proxy that DLSS-G presents on (applies at the next game start). Needs ER Temporal AA or NVIDIA DLSS for
+  motion vectors. Reflex runs through Streamline and caps real frames at refresh / multiplier; VSync is forced on
+  while it generates. Shows DLSS-G's VRAM estimate and warns when VRAM goes over budget. Streamline 2.14.16 ships in
+  `Shaders\LiteShaders\NVIDIA`.
 - **ImGui menu** (End key): toggles, per-class replacement switches, shader status, feature settings, save/reload.
 - **Hot reload**: edit any `Data\Shaders\**\*.hlsl` while the menu is open; affected shaders recompile.
 

@@ -62,7 +62,8 @@ namespace
 			*flag = a_enabled;
 	}
 
-	TemporalHost::ResolveFn g_resolver = nullptr;  // set by the resolver's FrameBoundary (render thread)
+	TemporalHost::InterfaceFn g_interfaceStart = nullptr;  // frame generation input capture (TemporalHost::SetInterfaceStart)
+TemporalHost::ResolveFn g_resolver = nullptr;  // set by the resolver's FrameBoundary (render thread)
 
 	// resolver jitter: Bottled GetJitterPhaseCount / Halton / GetJitterOffset (Upscaling.cpp:1012-1038), which Bottled
 	// writes into projectionPosScale for DLSS / DLAA too (:1077-1082); tools/test_dlss_math.py jitter_offset
@@ -381,6 +382,7 @@ public:
 		current ^= 1;
 		historyValid = true;
 		lastFrame = frame;
+		lastReset = !valid;
 		status = valid ? "running" : "running (history reset this frame)";
 		return true;
 	}
@@ -403,6 +405,7 @@ public:
 		RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
 		resolverValid = true;
 		resolverFrame = lastFrame = frame;
+		lastReset = in.reset;
 		historyValid = false;  // ER TAA's own history did not follow these frames
 		status = "resolve owned by NVIDIA DLSS";
 		return true;
@@ -413,6 +416,9 @@ public:
 	float jitterX = 0.0f, jitterY = 0.0f;  // this frame's engine jitter in pixels (after Main::UpdateJitter)
 	std::uint32_t jitterIndex = 0;         // resolver Halton sequence position
 	bool inMenuInterface = false;   // inside MenuManager::DrawInterfaceStart
+	bool lastReset = true;          // the last resolved frame had no continuous history (TemporalHost::LastFrame)
+
+	bool ResolvedThisFrame() const { return forcing && lastFrame == frame; }
 
 private:
 	void DropTextures()
@@ -493,6 +499,8 @@ namespace
 	void MenuManagerDrawInterfaceStart::thunk(std::int64_t a1)
 	{
 		auto& self = Self();
+		if (g_interfaceStart && self.ResolvedThisFrame())
+			g_interfaceStart();  // frame generation captures the frame before the HUD is drawn (the original below)
 		if (!self.forcing) {
 			func(a1);
 			return;
@@ -529,4 +537,12 @@ namespace TemporalHost
 		return {};
 	}
 	bool Available() { return WhyUnavailable().empty(); }
+
+	void  SetInterfaceStart(InterfaceFn a_fn) { g_interfaceStart = a_fn; }
+	bool  PlumbingRan() { return Self().ResolvedThisFrame(); }
+	Frame LastFrame()
+	{
+		auto& t = Self();
+		return { t.jitterX, t.jitterY, t.lastReset };
+	}
 }
