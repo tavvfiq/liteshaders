@@ -6,7 +6,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
 **Version:** 0.29.1 (CURRENT.txt). NVIDIA DLSS Phase 1: DLAA via NGX + NVAPI Reflex + review fixes (off by default,
-untested in game; branch dlss-phase1). Parent 0.28.2 (ER GI Volume, untested in game). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
+merged to master; runs in game: NGX + DLAA + Reflex start clean, user reports higher FPS; image checks pending). Parent 0.28.2 (ER GI Volume, untested in game). Parent 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are untested in game.
 
 **Last known good:**
 - Whole build, user-confirmed: `releases/0.15.0/` (deferred main path, 2026-12-03). Oldest snapshot kept is 0.13.0;

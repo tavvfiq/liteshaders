@@ -913,3 +913,12 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   test_er_gi_math 11/11, compile_test --only DLSS 2/2 + path checks. xmake -y ok, 0 warnings. No shader change.
 - DLL version resource 0.29.1.0; NVIDIA/nvngx_dlss.dll = pin. validate_release_tree PASS; LiteShaders-0.29.1.zip sha256
   a6003a5b539d3a2330c7e61c268eec8c1f72a9850038b5a35a0acb3bf622de55. In game: untested.
+
+## 0.29.1 in game (2026-12-04, user, RTX 5070, driver 617.42, 2560x1440, AE 1.7.104)
+- DLSS enabled ~8 min (LiteShaders.log 23:50-23:59): NVIDIA adapter, NGX ready, DLAA 2560x1440 format 10 flags 0x4b
+  preset 0, own Data\Shaders\LiteShaders\NVIDIA\nvngx_dlss.dll loaded (no foreign-DLL warning), Reflex NVAPI ready,
+  mode on then on + boost, G-SYNC not available. No error / warning lines. User: "seems working", higher FPS.
+- Crashes that night judged unrelated: 23:39 Havok int3 in the physics step during cell load with DLSS never enabled
+  (nvngx_dlss.dll not loaded); 23:59 access violation through a garbage pointer on a physics thread (37308, not the
+  render thread 28080), CrashLogger output truncated. Physical RAM 29.8 / 31.4 GB at crash time.
+- Not yet checked: motion-vector debug view, camera-pan smear (jitter / MV signs), ghosting A/B, perf-overlay DLSS ms.
