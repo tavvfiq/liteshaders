@@ -25,7 +25,7 @@ cbuffer InjectCB : register(b0)
 	int4   OldOrigin;  // xyz last frame's min corner, w 1 = cleared (write every texel)
 	float4 Params;     // x point bounce, y bounce ambient share, z cell size, w update slices
 	uint4  Counts;     // x lights, y rooms, z rooms verified, w local shadow cache bound
-	float4 CornerWS;   // xyz world position of the min corner (GetLocalShadow eye), w unused
+	float4 CornerWS;   // xyz world position of the min corner (GetLocalShadow eye), w terms (1 point lights, 2 sun; debug views 2 / 3)
 	float4 CornerMS;   // xyz min corner minus the eye (camera model space, zenith lookups), w sun bounce
 	float4 SunAlbedo;  // rgb ground albedo, w unused
 };
@@ -207,7 +207,9 @@ uint4 RoomMask(float3 p)
 	uint4        mask = 0;
 	bool         maskDone = false;
 
-	[loop] for (uint i = 0; i < Counts.x; i++)
+	const uint terms = (uint)CornerWS.w;
+	const uint lightCount = (terms & 1u) ? Counts.x : 0u;
+	[loop] for (uint i = 0; i < lightCount; i++)
 	{
 		const GPULight light = Lights[i];
 		const float3   toLight = light.position - p;
@@ -240,7 +242,8 @@ uint4 RoomMask(float3 p)
 		shB += basis * color.b;
 	}
 #if defined(LS_ERGI_SUN)
-	AddSunBounce(p, w, shR, shG, shB);
+	[branch] if (terms & 2u)
+		AddSunBounce(p, w, shR, shG, shB);
 #endif
 
 	if (!write) {  // re-updated texel: temporal 0.5 against flicker as lights fade in and out of the list

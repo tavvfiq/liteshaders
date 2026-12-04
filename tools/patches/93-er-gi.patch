@@ -1,0 +1,169 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 2939b2e..f6c0523 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1103,6 +1103,10 @@ bool UseSkylightingShadowVisibility()
+ #		include "LiteShaders/ERAO/ERAOApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++#		include "LiteShaders/ERGI/ERGIApply.hlsli"  // ER GI Volume t24-t29 (src/Features/ERGIVolume.cpp)
++#	endif
++
+ #	if defined(LS_ER_FOG)
+ #		include "LiteShaders/ERFog/ERFogParticle.hlsli"
+ #	endif
+@@ -3718,6 +3722,16 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++	// ER GI Volume: one bounce of point / sun light (LiteShaders/ERGI/ERGIApply.hlsli); added next to the ambient below,
++	// never into it, so MASKS.z keeps describing the vanilla ambient the deferred composite rebuilds
++#		if defined(LS_ER_AO)
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, erAOShadow.x);
++#		else
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, 1.0);
++#		endif
++#	endif
++
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, ambientNormal);
+ 
+ 	float3 reflectionDiffuseColor = diffuseColor + directionalAmbientColor;
+@@ -3812,6 +3826,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #	endif
+ 
+ 	color.xyz += indirectLobeWeights.diffuse * directionalAmbientColor;
++#	if defined(LS_ER_GI)
++	color.xyz += indirectLobeWeights.diffuse * lsGI;
++#	endif
+ 	color.xyz += transmissionColor;
+ 
+ #	if defined(TRUE_PBR)
+@@ -4133,6 +4150,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		psout.Diffuse.w = blendFactorTerrain;
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++	float3 lsGIDebug;
++	[branch] if (LsERGIApply::Debug(lsGI, input.WorldPosition.xyz, lsGIDebug))
++		color.xyz = lsGIDebug;
++#	endif
++
+ #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+ 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
+ 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 0bc9b5b..2a846ee 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -477,6 +477,10 @@ cbuffer AlphaTestRefCB : register(b11)
+ #		include "LiteShaders/ERAO/ERAOApply.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++#		include "LiteShaders/ERGI/ERGIApply.hlsli"  // ER GI Volume t24-t29 (src/Features/ERGIVolume.cpp)
++#	endif
++
+ #	if defined(LS_ER_GRASS_LIGHT)  // b13 GrassLight / GrassLight2
+ #		include "LiteShaders/LiteParams.hlsli"
+ #	endif
+@@ -820,9 +824,19 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #				endif
+ #				if defined(LS_ER_AO)
+ 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#				endif
++#				if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
++#					if defined(LS_ER_AO)
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
++#					else
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
++#					endif
+ #				endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 	directColor += indirectLobes.diffuse * directionalAmbientColor;
++#				if defined(LS_ER_GI)
++	directColor += indirectLobes.diffuse * lsGI;
++#				endif
+ 	float3 outputAlbedo = indirectLobes.diffuse;
+ 	directionalAmbientColor *= outputAlbedo;
+ #				if defined(SKYLIGHTING)
+@@ -906,6 +920,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
+ 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 1);
+ #				if !defined(RENDER_DEPTH)
++#					if defined(LS_ER_GI)  // ER GI debug views (ERGIApply.hlsli Debug)
++	float3 lsGIDebug;
++	[branch] if (LsERGIApply::Debug(lsGI, input.WorldPosition.xyz, lsGIDebug))
++		psout.Diffuse.rgb = lsGIDebug;
++#					endif
+ 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
+ #					if defined(GRASS_LIGHTING)
+ 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);
+@@ -1281,6 +1300,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ #				if defined(LS_ER_AO)
+ 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#				endif
++#				if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
++#					if defined(LS_ER_AO)
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
++#					else
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
++#					endif
+ #				endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
+ 
+@@ -1294,6 +1320,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	directionalAmbientColor *= diffuseLobeWeight * canopyVisibility;
+ 	diffuseColor += directionalAmbientColor;
++#				if defined(LS_ER_GI)
++	diffuseColor += lsGI * diffuseLobeWeight * canopyVisibility;
++#				endif
+ 
+ #				if defined(SKYLIGHTING)
+ 	Skylighting::ApplySkylighting(diffuseColor, directionalAmbientColor, diffuseLobeWeight, skylightingDiffuse);
+@@ -1362,6 +1391,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
+ #			endif
+ #			if !defined(RENDER_DEPTH)
++#				if defined(LS_ER_GI)  // ER GI debug views (ERGIApply.hlsli Debug)
++	float3 lsGIDebug;
++	[branch] if (LsERGIApply::Debug(lsGI, input.WorldPosition.xyz, lsGIDebug))
++		psout.Diffuse.rgb = lsGIDebug;
++#				endif
+ 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
+ #				if defined(GRASS_LIGHTING)
+ 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);
+@@ -1556,8 +1590,18 @@ PS_OUTPUT main(PS_INPUT input)
+ 
+ #			if defined(LS_ER_AO)
+ 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
++#			endif
++#			if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
++#				if defined(LS_ER_AO)
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
++#				else
++	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
++#				endif
+ #			endif
+ 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
++#			if defined(LS_ER_GI)
++	diffuseColor += lsGI;
++#			endif
+ 
+ 	float3 albedo = baseColor.xyz * vertexColor;
+ 
+@@ -1603,6 +1647,11 @@ PS_OUTPUT main(PS_INPUT input)
+ #		endif
+ 
+ #		if !defined(RENDER_DEPTH)
++#			if defined(LS_ER_GI)  // ER GI debug views (ERGIApply.hlsli Debug)
++	float3 lsGIDebug;
++	[branch] if (LsERGIApply::Debug(lsGI, input.WorldPosition.xyz, lsGIDebug))
++		psout.Diffuse.rgb = lsGIDebug;
++#			endif
+ 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
+ #			if defined(GRASS_LIGHTING)
+ 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);

@@ -148,7 +148,7 @@ namespace
 		std::int32_t  oldOrigin[4];  // xyz last frame's min corner, w 1 = cleared
 		float         params[4];     // point bounce, ambient share, cell size, update slices
 		std::uint32_t counts[4];     // lights, rooms, rooms verified, local shadow cache bound
-		float         cornerWS[4];   // min corner world position (GetLocalShadow eye)
+		float         cornerWS[4];   // min corner world position (GetLocalShadow eye), w terms (1 point, 2 sun)
 		float         cornerMS[4];   // min corner minus the eye (zenith lookups), w sun bounce
 		float         sunAlbedo[4];  // rgb ground albedo
 	};
@@ -441,6 +441,9 @@ private:
 		lastSpace = space;
 
 		std::copy_n(eye, 3, eyeWS);
+		if (Terms() != lastTerms)  // debug views 2 / 3 hold one term in the volume: rebuild it whole on a switch
+			clearPending = true;
+		lastTerms = Terms();
 		const Int3 next = OriginCell(eye, kDims, kCell);
 		if (!originValid || NeedsClear(originCell, next, kDims))
 			clearPending = true;
@@ -521,6 +524,7 @@ private:
 			cb.sunAlbedo[i] = settings.groundAlbedo[i];
 		}
 		cb.cornerMS[3] = settings.sunBounce;
+		cb.cornerWS[3] = static_cast<float>(Terms());
 		return cb;
 	}
 
@@ -634,10 +638,15 @@ private:
 		SharedData::SetERGIViews({ zero.Get(), zero.Get(), zero.Get(), zero.Get(), zero.Get(), zero.Get() });
 	}
 
+	// debug view 2 = point lights only, 3 = sun only; otherwise both
+	std::uint32_t Terms() const { return settings.debugView == 2 ? 1u : settings.debugView == 3 ? 2u : 3u; }
+
 	void BindVolumes()
 	{
-		SharedData::SetERGIViews({ statics[0].srv.Get(), statics[1].srv.Get(), statics[2].srv.Get(), movings[0].srv.Get(), movings[1].srv.Get(),
-			movings[2].srv.Get() });
+		const bool moving = (Terms() & 1u) != 0;  // the moving volume holds point lights only
+		auto*      z = zero.Get();
+		SharedData::SetERGIViews({ statics[0].srv.Get(), statics[1].srv.Get(), statics[2].srv.Get(), moving ? movings[0].srv.Get() : z,
+			moving ? movings[1].srv.Get() : z, moving ? movings[2].srv.Get() : z });
 	}
 
 	void EnsureResources()
@@ -708,6 +717,7 @@ private:
 	std::uint64_t                    clears = 0;
 	std::array<float, 3>             eyeMod{}, dynEyeMod{};
 	std::uint32_t                    inputBits = 0;
+	std::uint32_t                    lastTerms = 3;
 	const void*                      lastSpace = nullptr;
 	std::uint32_t                    frame = 0;
 	std::uint32_t                    lastRunFrame = ~0u;

@@ -449,6 +449,17 @@ CONTACT_SETS = [s + DEF + LLF + LLFCS for s in ([], ["VC", "SPECULAR"], ["VC", "
                                                 ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR"] + ALLF, ["LANDSCAPE", "VC"] + ALLF + RZ)]
 CASES["Lighting.hlsl"] += CONTACT_SETS
 
+# ER GI Volume (src/Features/ERGIVolume.cpp ShaderDefines, patch 93): LS_ER_GI in the Lighting / RunGrass PS, forward and
+# DEFERRED, with and without ER AO (the bounce takes ER AO through RigMisc.x); every RunGrass lighting path
+GI = ["LS_ER_GI"]
+CASES["Lighting.hlsl"] += [s + GI for s in (
+    [], ["VC", "SPECULAR"] + ALLF, ["VC", "SPECULAR"] + DEF + ALLF + LLF, ["VC", "TRUE_PBR"] + DEF + ALLF, ["LANDSCAPE", "VC", "TRUE_PBR"] + ALLF,
+    ["LANDSCAPE", "VC", "LOD_LAND_BLEND", "TRUE_PBR"] + ALLF, ["FACEGEN", "SKINNED", "MODELSPACENORMALS", "SPECULAR"] + DEF + ALLF + LLF + SUBS,
+    ["HAIR", "SKINNED"] + RIG, ["TREE_ANIM", "VC"] + DEF + ALLF, ["LODLANDSCAPE"], ["VC", "SPECULAR"] + LLF)]
+CASES["RunGrass.hlsl"] += [s + GI for s in (
+    ["DO_ALPHA_TEST"], ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"] + ERAO + RIG + SKY + IBLF, ["GRASS_LIGHTING"] + ERAO,
+    PBRG + ERAO + SKY, ["DO_ALPHA_TEST"] + ALLF, ["RENDER_DEPTH"])]
+
 # Dynamic Cubemaps (src/Features/DynamicCubemaps.cpp, Bottled core: DYNAMIC_CUBEMAPS on every replaced class, on by
 # default): forward and DEFERRED Lighting (DEFERRED drops patch 81's fold and writes REFLECTANCE), the other classes
 # that read it (RunGrass / Water / Effect / DistantTree) on a slice of their existing sets
@@ -598,6 +609,31 @@ def check_feature_offsets(fxc: str) -> list[str]:
     return bad
 
 
+# ER GI Volume slot contract (src/SharedData.h kERGISlot, DECISIONS 76): with LS_ER_GI the replaced PS read the six
+# volumes at t24-t29 (static R G B, moving R G B), forward and DEFERRED, Lighting and RunGrass.
+GI_SLOT_SETS = [("Lighting.hlsl", ["VC", "SPECULAR", "LS_ER_GI"]), ("Lighting.hlsl", ["VC", "SPECULAR", "DEFERRED", "LS_ER_GI"]),
+                ("RunGrass.hlsl", ["DO_ALPHA_TEST", "LS_ER_GI"]), ("RunGrass.hlsl", ["GRASS_LIGHTING", "LS_ER_GI"]),
+                ("RunGrass.hlsl", ["TRUE_PBR", "GRASS_LIGHTING", "LS_ER_GI"])]
+
+
+def check_gi_slots(fxc: str) -> list[str]:
+    import re, tempfile
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (file, defs) in enumerate(GI_SLOT_SETS):
+            lst = pathlib.Path(tmp) / f"{i}.txt"
+            args = [fxc, "/nologo", "/T", "ps_5_0", "/E", "main", "/O3", "/I", str(SHADERS), "/D", "PSHADER", "/Fo", os.devnull, "/Fc", str(lst)]
+            for d in defs:
+                args += ["/D", d]
+            subprocess.run(args + [str(SHADERS / file)], capture_output=True)
+            text = lst.read_text(errors="ignore") if lst.exists() else ""
+            slots = {int(m.group(1)) for m in re.finditer(r"^//\s+\S+\s+texture\s+.*?\bt(\d+)\s+1\s*$", text, re.M)}
+            missing = [t for t in range(24, 30) if t not in slots]
+            if missing:
+                bad.append(f"{file} {' '.join(defs)}: ER GI volumes not read at t{missing} (LS_ER_GI apply missing)")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fxc")
@@ -650,7 +686,7 @@ def main() -> int:
                 failed += 1
                 print("     " + err.replace("\n", "\n     ")[:2000])
     print(f"{len(jobs) - failed}/{len(jobs)} passed")
-    for msg in check_feature_offsets(fxc):
+    for msg in check_feature_offsets(fxc) + check_gi_slots(fxc):
         print("FAIL " + msg)
         failed += 1
     return 1 if failed else 0

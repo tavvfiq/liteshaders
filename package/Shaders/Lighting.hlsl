@@ -1103,6 +1103,10 @@ bool UseSkylightingShadowVisibility()
 #		include "LiteShaders/ERAO/ERAOApply.hlsli"
 #	endif
 
+#	if defined(LS_ER_GI)
+#		include "LiteShaders/ERGI/ERGIApply.hlsli"  // ER GI Volume t24-t29 (src/Features/ERGIVolume.cpp)
+#	endif
+
 #	if defined(LS_ER_FOG)
 #		include "LiteShaders/ERFog/ERFogParticle.hlsli"
 #	endif
@@ -3718,6 +3722,16 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, lerp(1.0, erAOShadow.x, LiteParams::RigMisc.x));
 #	endif
 
+#	if defined(LS_ER_GI)
+	// ER GI Volume: one bounce of point / sun light (LiteShaders/ERGI/ERGIApply.hlsli); added next to the ambient below,
+	// never into it, so MASKS.z keeps describing the vanilla ambient the deferred composite rebuilds
+#		if defined(LS_ER_AO)
+	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, erAOShadow.x);
+#		else
+	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, 1.0);
+#		endif
+#	endif
+
 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, ambientNormal);
 
 	float3 reflectionDiffuseColor = diffuseColor + directionalAmbientColor;
@@ -3812,6 +3826,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	endif
 
 	color.xyz += indirectLobeWeights.diffuse * directionalAmbientColor;
+#	if defined(LS_ER_GI)
+	color.xyz += indirectLobeWeights.diffuse * lsGI;
+#	endif
 	color.xyz += transmissionColor;
 
 #	if defined(TRUE_PBR)
@@ -4131,6 +4148,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// geometry buried just below its surface
 	[flatten] if (SharedData::terrainBlendingSettings.Enabled)
 		psout.Diffuse.w = blendFactorTerrain;
+#	endif
+
+#	if defined(LS_ER_GI)
+	float3 lsGIDebug;
+	[branch] if (LsERGIApply::Debug(lsGI, input.WorldPosition.xyz, lsGIDebug))
+		color.xyz = lsGIDebug;
 #	endif
 
 #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
