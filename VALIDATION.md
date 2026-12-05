@@ -1048,4 +1048,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   non-blended Effect draws before the call site now get vanilla fog (speculative, none confirmed); M-2 the grey default
   cube shows on absolute-value reads (interior water mip 0, particle refraction) during the start-up window; M-4 a
   failed cubemap compute compile keeps DYNAMIC_CUBEMAPS compiled in (pre-existing; should Fail()).
-- Suite all green (batch_d 3/3 + 11 files); xmake 0 warnings. No shader change. In game: untested.
+- Suite all green (batch_d 3/3 + 11 files); xmake 0 warnings. No shader change.
+- In game (user session 2026-12-05 11:45): log "[ERVolumetricFog] ISSAOComposite draws after the fog call site
+  (same-frame fog flag)" (expected order, runtime-evidenced); DynamicCubemaps "resources made" before "compiling",
+  "running" 0.47 s later; no LiteShaders warnings / errors (Streamline FG warnings only). User: world map open / close
+  and load fine ("ok works").

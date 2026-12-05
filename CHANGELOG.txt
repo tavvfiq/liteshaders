@@ -1,7 +1,7 @@
 LiteShaders changelog
 =====================
 
-0.30.9 (2026-12-05) - Review round D: Dynamic Cubemaps start-up, ER fog transitions (untested in game)
+0.30.9 (2026-12-05) - Review round D: Dynamic Cubemaps start-up, ER fog transitions (confirmed in game by the user, 2026-12-05)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.8. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 1 Important (fixed), 5 Minor (2 fixed, 3 deferred).
   - FX-2 Dynamic Cubemaps: from world load to the first cube publish (0.5 s warm cache, seconds cold) ambient

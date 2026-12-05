@@ -32,7 +32,7 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
-- 0.30.9 in game (untested): log line "[ERVolumetricFog] ISSAOComposite draws after the fog call site" (a warning
+- 0.30.9 confirmed in game (user, 2026-12-05: map open / close, load; log shows the expected order); was: log line "[ERVolumetricFog] ISSAOComposite draws after the fog call site" (a warning
   instead means the other order: report it); open / close the world map with ER fog on (no fog flash); first seconds
   after loading a save (no black reflections / water). Then: LIGHT-1.
 - 0.30.8 confirmed in game (user, 2026-12-05); was: exterior day / night with sun and moons (no sun-disc or moon change; LLF contact
@@ -98,7 +98,7 @@ findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-fea
 - 0.6.0 untested in game. Untuned: rig brightness, AO strength, contact-shadow noise (no denoise; relies on TAA).
   Lighting shaders heavier (3 extra light evaluations) - first shader-cache build slower.
 - ER fog: off by default; water keeps vanilla fog; ER Atmosphere must be turned off by hand; depends on the SSGI
-  BlendedDecals call-site hook and on ISSAOComposite running after it (0.30.9 logs the order once; guarded if not).
+  BlendedDecals call-site hook and on ISSAOComposite running after it (confirmed in game 0.30.9: "ISSAOComposite draws after the fog call site").
 - LLF: vanilla fallback draws (compiling/failed permutations) get no global point lights (= CS); lists persist until
   cell reload after turning LLF off; iMagicLightMaxCount not restored when LLF off.
 - User's Settings.json has CS SSGI on: it shows Inactive while ER AO runs (its ScreenSpaceShadows entry is ignored
