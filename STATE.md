@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.30.10 (CURRENT.txt). Review round E (LIGHT-1) on top of 0.30.9 (see CHANGELOG). Review round D (FX-2, ER-6) on top of 0.30.8 (see CHANGELOG). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.31.0 (CURRENT.txt). Terrain Shadows (Bottled port, opt-in) on top of 0.30.10 (see CHANGELOG). Review round E (LIGHT-1) on top of 0.30.9 (see CHANGELOG). Review round D (FX-2, ER-6) on top of 0.30.8 (see CHANGELOG). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -32,6 +32,11 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
+- 0.31.0 Terrain Shadows in game (untested): needs heightmaps in the active profile. The user's 14 xLODGen-style maps are
+  in the MO2 mod "Bottled Shaders V2" (disabled in The Last Prophet); 5 more in "PenguLOD Terrain" (disabled). Enable
+  one that holds them (or copy only textures\Terrain\*\*.HeightMap.*.dds into a small mod), turn Terrain Shadows on,
+  check the log for "[TerrainShadows] heightmap tamriel: ..." and "running", then a valley at sunset (mountain shade
+  beyond the shadow distance), a wait of a few hours (shadows snap to the new sun), Tamriel <-> Solstheim.
 - 0.30.10 in game (untested): normal load (HiZ / LLF / SSGI / Skylighting / IBL status "running", nothing stuck on
   "compiling"); cold cache: delete Data\ShaderCache\LiteShaders (in the MO2 overwrite / mod that holds it), start, load a
   save: no ~1 s freeze after the loading screen. Review findings are all handled after this round (deferred minors in

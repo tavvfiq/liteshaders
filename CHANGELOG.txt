@@ -1,6 +1,25 @@
 LiteShaders changelog
 =====================
 
+0.31.0 (2026-12-05) - Terrain Shadows (Bottled port, opt-in, untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.10.
+  Fresh review (opus): 0 Critical, 0 Important, 7 Minor (1 re-graded and fixed, 6 deferred).
+  - New feature Terrain Shadows (off by default; Features menu): mountains and hills cast sun shadows past the
+    shadow-map range, on terrain, LOD, trees, grass, objects and particles (Common/ShadowSampling.hlsli GetWorldShadow,
+    TERRAIN_SHADOWS define). Port of Bottled Shaders' feature; the shaders were already in the package.
+  - Needs a heightmap per worldspace, found at start-up: xLODGen output
+    textures\Terrain\<World>\<World>.Terrain.HeightMap.W.S.E.N.zmin.zmax.dds, or Bottled's
+    textures\heightmaps\<World>.HeightMap.W.S.E.N.zblack.zwhite.zmin.zmax.dds. Loose files only (as Bottled).
+    Without one the feature idles ("idle: no heightmap for this worldspace" in its panel and the log).
+  - The shadow map follows the sun one 128-pixel strip per frame; after loading a worldspace or a sun jump of more
+    than 2 degrees (wait, sleep, fast travel, set gamehour) the whole map is redone in that frame. Bottled used event
+    sinks and two engine hooks for the jumps; LiteShaders reads the sun direction and adds no hook.
+  - Compute shader compiled on the shader pool (no render-thread compile). Settings: none besides on / off.
+  - tools/test_terrain_shadows.py (7 tests); tools/compile_test.py: TERRAIN_SHADOWS in the all-features sets, the
+    update shader, b6 terraOccSettings offset 128.
+  Install: copy releases/0.31.0/LiteShaders over the previous install. Shader change: none (define only; turning the
+  feature on rebuilds the shader cache).
+
 0.30.10 (2026-12-05) - Review round E: no compute-shader compile on the render thread (untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.9. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 2 Important (fixed), 6 Minor (1 fixed, 5 deferred).

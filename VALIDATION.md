@@ -1067,3 +1067,20 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   vanilla SAO while compiling (correct); M-7 pool compile-failure log has no feature id; M-8 jobs capture `this`
   (static owners; exit-time destruction order, pre-existing pattern).
 - Suite all green (batch_e 7/7 + 12 files); xmake 0 warnings. No shader change. In game: untested.
+
+## 0.31.0 (2026-12-05) - Terrain Shadows (Bottled port)
+- Evidence: Bottled src/Features/TerrainShadows.cpp read in full (heightmap parse, sweep math, b6 PerFrame); the
+  package already shipped TerrainShadows/ShadowUpdate.cs.hlsl + TerrainShadows.hlsli and ShadowSampling.hlsli reads
+  them under TERRAIN_SHADOWS. t60: only other declaration is PhysicalSky/CloudVoxel.hlsli (never compiled). User data
+  (read-only): 14 heightmaps in MO2 "Bottled Shaders V2" (disabled), e.g. Tamriel.Terrain.HeightMap.-57.-43.61.50.-4629.4924.dds,
+  3808x3008 BC4U, 1 mip; 5 in "PenguLOD Terrain" (disabled).
+- tools/test_terrain_shadows.py 0/6 -> 6/6 (one assertion loosened to case-insensitive: the parser compares lower-case
+  on purpose), review pass 6/7 -> 7/7. compile_test 6004/6004 (516 with TERRAIN_SHADOWS; offset 128 verified by fxc).
+- Fresh review (opus): no Critical / Important; Bottled math matches line for line (Scale / Offset half-texel,
+  LightPxDir / LightDeltaZ, StartPxCoord, dispatch count, BlendWeight, CB layouts). Minor M-3 re-graded by effect and
+  fixed: one unreadable filename ended the scan (all later maps lost). Deferred: M-1 b6 stays enabled with the last
+  map's transform in a worldspace without a map (t60 null reads as lit; one wasted sample); M-2 waits that move the sun
+  < 2 degrees blend over 2-3 sweeps instead of snapping; M-4 from_chars accepts "50abc"; M-5 Bottled-style zblack >=
+  zwhite not rejected; M-6 heightmap DDS (up to ~23 MB) read on the render thread at a worldspace change (as Bottled);
+  M-7 god rays (VL compute) do not get terrain shadows (Bottled binds CS t60 too).
+- Suite all green (14 files); xmake 0 warnings. In game: untested.
