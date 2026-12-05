@@ -982,3 +982,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   the 0.30.3 cause), presents without a new token 2; 0 Streamline errors / skipped presents (0.30.3: 610 in ~2 min).
   DLSS on/off while generating: DLAA rebuilt cleanly, Reflex on <-> on + boost. User: "smooth, no input lag at 2x,
   no HUD smear so far". Not yet: 3x / 4x / Dynamic, menus / loading / fast travel, VRAM warning, overlays.
+
+## 0.30.5 (2026-12-05) - six feature-review fixes
+- Findings docs/REVIEW-2026-12-05-features.md (TERR-1, CORE-3, ER-2, LIGHT-2, ER-1, CORE-1). tools/test_review_fixes.py
+  0/6 -> 6/6 before the fixes; fresh review (opus): 0 Critical, 2 Important (CORE-3 non-object root then Save throws in
+  the Present hook; CORE-1 exception escaping the detached prune thread), both fixed RED -> GREEN; minors fixed: failed
+  delete logged, unsigned range check, test order check (stamp before prune), LIGHT-2 test pinned to ForwardDepth.
+  Deferred minors: ER fog snapshot up to 2 frames old on frames without a world camera upload; double g_frameCB fill.
+- Suite: test_review_fixes 6/6, test_framegen_math 9/9, test_framegen_wiring 20/20, test_dlss_math 9/9,
+  test_dlss_wiring 4/4, test_fetch_nvidia 6/6, test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11.
+  xmake -y ok, 0 warnings. In game: untested.

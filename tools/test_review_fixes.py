@@ -40,6 +40,9 @@ def test_core3_settings_type_safe_and_save_checked():
     load = body(s, "void Load()")
     assert "j.value(" not in load, "core keys still read with json::value (throws type_error on a wrong type)"
     assert "Read(" in load, "core keys not read through the type-checked helper"
+    # review of the fix: a non-object root used to throw in value() and reset; contains() does not, so check it
+    assert "!g_raw.is_object()" in load, "a non-object settings root survives Load (Save then throws in the Present hook)"
+    assert "numeric_limits" in s, "unsigned core keys not range-checked"
     save = body(s, "void Save()")
     assert "out.good()" in save or "!out" in save, "Save renames the temp file without checking the write"
 
@@ -57,16 +60,21 @@ def test_light2_deferred_contact_shadow_depth_forward():
     s = read("Features/DeferredLights.cpp")
     i = s.index("PSGetShaderResources(kSceneDepthSlot")
     seg = s[i:s.index("CSSetShaderResources(kSceneDepthSlot", i)]
-    assert "ReverseZ::" in seg, "the scene depth handed to the light pass is not converted under Reverse-Z"
+    assert "ReverseZ::ForwardDepth(sceneDepth)" in seg, "the scene depth handed to the light pass is not converted under Reverse-Z"
 
 
 # CORE-1: one cache folder per shader-tree generation; older generations are deleted
 def test_core1_cache_generations_pruned():
     s = read("ShaderCompiler.cpp")
-    assert "PruneCache" in body(s, "void Start()"), "Start does not prune old cache generations"
+    start = body(s, "void Start()")
+    assert "PruneCache" in start, "Start does not prune old cache generations"
+    assert start.index("g_newestStamp =") < start.index("PruneCache()"), "prune runs before the stamp: it would delete the live generation"
     path = body(s, "std::filesystem::path CachePath(")
     assert "CacheDir()" in path, "cache files not placed in the per-generation folder"
-    assert "remove_all" in body(s, "void PruneCache("), "PruneCache deletes nothing"
+    prune = body(s, "void PruneCache(")
+    assert "remove_all" in prune, "PruneCache deletes nothing"
+    assert "catch" in prune, "an exception can escape the detached prune thread (std::terminate)"
+    assert "logger::warn" in prune, "a failed delete is not logged"
 
 
 # ER-1: ER fog shades with the main-camera snapshot (first world upload, as BindForPost and its own reprojection),

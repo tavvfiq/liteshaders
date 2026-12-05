@@ -28,7 +28,11 @@ namespace
 		if (!a_j.contains(a_key))
 			return;
 		const auto& v = a_j[a_key];
-		const bool ok = std::is_same_v<T, bool> ? v.is_boolean() : (v.is_number_integer() && v.get<std::int64_t>() >= 0);
+		bool ok = false;
+		if constexpr (std::is_same_v<T, bool>)
+			ok = v.is_boolean();
+		else
+			ok = v.is_number_integer() && v.get<std::int64_t>() >= 0 && v.get<std::uint64_t>() <= std::numeric_limits<T>::max();
 		if (ok)
 			a_out = v.get<T>();
 		else
@@ -57,6 +61,8 @@ namespace Config
 		try {
 			std::ifstream in(path);
 			g_raw = nlohmann::json::parse(in, nullptr, true, true);
+			if (!g_raw.is_object())  // an array / string root: Save's ["features"] would throw inside the Present hook
+				throw std::runtime_error("the top level is not a JSON object");
 			const auto& j = g_raw;
 			Read(j, "debugLog", g_core.debugLog);
 			Read(j, "menuKey", g_core.menuKey);

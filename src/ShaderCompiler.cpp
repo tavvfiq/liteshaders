@@ -75,19 +75,26 @@ namespace
 	void PruneCache()
 	{
 		std::thread([keep = CacheDir().filename()] {
-			std::error_code                    ec;
-			std::vector<std::filesystem::path> stale;
-			for (const auto& e : std::filesystem::directory_iterator(CacheRoot(), ec))
-				if (e.path().filename() != keep)
-					stale.push_back(e.path());
-			std::uintmax_t removed = 0;
-			for (const auto& p : stale) {
-				const auto n = std::filesystem::remove_all(p, ec);
-				if (n != static_cast<std::uintmax_t>(-1))
-					removed += n;
+			// detached: nothing may escape (std::terminate); directory_iterator's ++ throws even with the ec constructor
+			try {
+				std::error_code                    ec;
+				std::vector<std::filesystem::path> stale;
+				for (const auto& e : std::filesystem::directory_iterator(CacheRoot(), ec))
+					if (e.path().filename() != keep)
+						stale.push_back(e.path());
+				std::uintmax_t removed = 0;
+				for (const auto& p : stale) {
+					const auto n = std::filesystem::remove_all(p, ec);
+					if (n != static_cast<std::uintmax_t>(-1))
+						removed += n;
+					else
+						logger::warn("shader cache: cannot remove {} ({})", p.string(), ec.message());
+				}
+				if (!stale.empty())
+					logger::info("shader cache: removed {} files / folders of older generations (kept {})", removed, keep.string());
+			} catch (const std::exception& e) {
+				logger::warn("shader cache: prune of older generations stopped ({})", e.what());
 			}
-			if (!stale.empty())
-				logger::info("shader cache: removed {} files / folders of older generations (kept {})", removed, keep.string());
 		}).detach();
 	}
 

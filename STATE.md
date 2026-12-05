@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.30.4 (CURRENT.txt). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.30.5 (CURRENT.txt). Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -37,6 +37,9 @@ for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
   dump (cdb available).
 
 ## Next step
+0. 0.30.5 review fixes (untested in game): Terrain Blending prepass draws halved, Settings.json type-safe load, ER
+   Atmosphere / Light Shafts sky threshold, Reverse-Z contact shadows on deferred lights, ER fog main camera (watch
+   the distant-ridge flicker in third person), shader cache pruned at start (log "shader cache: removed ...").
 1. Frame generation 2x works in game on 0.30.4 (2026-12-05, user: smooth, no input lag felt, no HUD smear; 0 SL errors).
    Remaining checks: 3x / 4x / Dynamic, inventory / map / loading / fast travel, VRAM warning, Steam overlay (below).
    History: frame generation did NOT run in 0.30.1 (log 2026-12-05 06:24: state stuck at "needs ER Temporal AA or DLSS" with
