@@ -62,15 +62,20 @@ namespace
 	// tools/test_framegen_math.py free_on_transition
 	bool FreeOnTransition(int a_prev, int a_next) { return a_prev != 0 && a_next == 0; }
 
-	// tools/test_framegen_math.py frame_limit_us: real frames capped at refresh / divisor / multiplier; Dynamic and off
-	// uncapped. Divisor 2 shows frames at half the refresh: under fixed-refresh VSync each stays exactly 2 refreshes
-	// instead of a 1 / 2 / 3-refresh mix when the game cannot reach the full rate (PresentMon, 2026-12-05: 77 FPS on 144 Hz).
+	// Streamline's Reflex limiter caps the SHOWN rate while DLSS-G runs, 16/15 above the set rate. Measured 2026-12-05 on
+	// 144 Hz 2x (PresentMon + frame tokens): 27778 us -> 38.4 shown / 19.2 real, 13889 us -> 77 shown. Up to 0.31.1 the
+	// cap was refresh / multiplier, read as a real-frame cap, which held shown frames near half the refresh at 2x.
+	constexpr double kReflexOvershoot = 16.0 / 15.0;
+
+	// tools/test_framegen_math.py frame_limit_us: shown frames capped at refresh / divisor; Dynamic and off uncapped.
+	// Divisor 2 shows frames at half the refresh: under fixed-refresh VSync each stays exactly 2 refreshes instead of a
+	// 1 / 2 / 3-refresh mix when the game cannot reach the full rate.
 	std::uint32_t FrameLimitUs(int a_refreshHz, int a_mode, int a_divisor = 1)
 	{
 		if (a_mode < 1 || a_mode > 3 || a_refreshHz <= 0)
 			return 0;
 		const double shown = static_cast<double>(a_refreshHz) / std::clamp(a_divisor, 1, 4);
-		return static_cast<std::uint32_t>(std::lround(1e6 / (shown / (a_mode + 1))));
+		return static_cast<std::uint32_t>(std::lround(1e6 / shown * kReflexOvershoot));
 	}
 
 	// tools/test_framegen_math.py vram_warning: (warned, log now); clears below budget * (1 - margin), logs on the rising edge
@@ -316,7 +321,7 @@ public:
 		prevMode = mode;
 		if (width && height)
 			FrameGen::DLSSG::SetOptions(state == FgState::kRunning ? mode : 0, 0.0f, width, height);
-		// DLSS-G needs Reflex on; real frames capped at refresh / multiplier (Dynamic: the driver paces, no cap)
+		// DLSS-G needs Reflex on; shown frames capped at refresh / Output pace (Dynamic: the driver paces, no cap)
 		const bool generating = state == FgState::kRunning;
 		if (refreshHz < 0) {
 			DXGI_SWAP_CHAIN_DESC d{};
@@ -458,7 +463,7 @@ public:
 		return { std::format("  dlss-g: state {}, presented {}, status {:#x} ({}), max generated {}, dynamic {}, vsync {}, inputs {}x{}",
 			kStateText[static_cast<int>(state)], caps.presented, caps.status, FrameGen::DLSSG::StatusText(caps.status), caps.maxGen, caps.dynamicOk,
 			caps.vsyncOk, width, height),
-			std::format("  output pace: refresh {} Hz / {}, real-frame cap {} us ({})", refreshHz, settings.outputDivisor,
+			std::format("  output pace: refresh {} Hz / {}, Reflex cap {} us on shown frames ({})", refreshHz, settings.outputDivisor,
 				FrameLimitUs(refreshHz, state == FgState::kRunning ? (settings.mode) : 0, settings.outputDivisor), Reflex::Status()),
 			std::format("  capture: {}", *captureMiss ? captureMiss : "ok"),
 			std::format("  frame tokens {}, repeat calls in a frame {}, presents without a new token {}", FrameGen::DLSSG::Stats().tokens,

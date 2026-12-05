@@ -24,12 +24,17 @@ def dlssg_options(mode, max_gen, dynamic_ok):
     return ("eDynamic", 0) if mode == "dynamic" else ("eOn", MULT[mode] - 1)
 
 
+# Streamline's Reflex limiter caps the SHOWN rate while DLSS-G runs, and overshoots it by 16/15 (PresentMon + frame tokens,
+# 0.31.1 on 144 Hz 2x: 27778 us -> 38.4 shown / 19.2 real; 13889 us -> 77 shown)
+REFLEX_OVERSHOOT = 16 / 15
+
+
 def frame_limit_us(refresh_hz, mode, divisor=1):
-    """Reflex frameLimitUs: real frames capped at refresh / divisor / multiplier (divisor 2 = output at half refresh, so
-    every shown frame stays exactly 2 refreshes under fixed-refresh VSync); Dynamic and off = 0 (no cap)."""
+    """Reflex frameLimitUs while DLSS-G runs: shown frames capped at refresh / divisor (divisor 2 = half refresh, every
+    shown frame exactly 2 refreshes under fixed-refresh VSync), stretched by the limiter's overshoot; Dynamic and off = 0."""
     if mode not in MULT or refresh_hz <= 0:
         return 0
-    return round(1e6 / (refresh_hz / max(1, min(divisor, 4)) / MULT[mode]))
+    return round(1e6 / (refresh_hz / max(1, min(divisor, 4))) * REFLEX_OVERSHOOT)
 
 
 def sync_interval(fg_running, game_interval, vsync_ok):
@@ -90,7 +95,8 @@ def test_dlssg_options():
 
 
 def test_frame_limit_us():
-    assert [frame_limit_us(144, m) for m in ("2x", "3x", "4x")] == [13889, 20833, 27778]
+    # shown frames at the refresh, whatever the multiplier (0.31.2: was refresh / multiplier, which capped shown frames)
+    assert [frame_limit_us(144, m) for m in ("2x", "3x", "4x")] == [7407, 7407, 7407]
     assert frame_limit_us(144, "dynamic") == 0 and frame_limit_us(144, "off") == 0
     assert frame_limit_us(0, "2x") == 0  # unknown refresh: no cap
 
@@ -98,8 +104,10 @@ def test_frame_limit_us():
 # output pace (0.31.1): 144 Hz half refresh = 72 shown = 36 real at 2x, 24 real at 3x; third = 48 shown
 def test_frame_limit_us_output_divisor():
     assert frame_limit_us(144, "2x", 1) == frame_limit_us(144, "2x")
-    assert [frame_limit_us(144, m, 2) for m in ("2x", "3x", "4x")] == [27778, 41667, 55556]
-    assert frame_limit_us(144, "2x", 3) == 41667
+    assert [frame_limit_us(144, m, 2) for m in ("2x", "3x", "4x")] == [14815, 14815, 14815]
+    assert frame_limit_us(144, "2x", 3) == 22222
+    # measured: 27778 us gave 38.4 shown, so the cap for 72 shown must be 27778 * 38.4 / 72 (within 1 %)
+    assert abs(frame_limit_us(144, "2x", 2) - 27778 * 38.4 / 72) / frame_limit_us(144, "2x", 2) < 0.01
     assert frame_limit_us(144, "dynamic", 2) == 0  # the driver paces Dynamic to the refresh
     assert frame_limit_us(144, "2x", 0) == frame_limit_us(144, "2x", 1) and frame_limit_us(144, "2x", 9) == frame_limit_us(144, "2x", 4)
 
