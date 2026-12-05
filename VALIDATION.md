@@ -991,7 +991,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   Deferred minors: ER fog snapshot up to 2 frames old on frames without a world camera upload; double g_frameCB fill.
 - Suite: test_review_fixes 6/6, test_framegen_math 9/9, test_framegen_wiring 20/20, test_dlss_math 9/9,
   test_dlss_wiring 4/4, test_fetch_nvidia 6/6, test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11.
-  xmake -y ok, 0 warnings. In game: untested.
+  xmake -y ok, 0 warnings.
+- In game (user, 2026-12-05, on 0.30.6): "the fixes are working". user-confirmed-runtime.
 
 ## 0.30.6 (2026-12-05) - water tiles from the main camera
 - In game 0.30.5 (DebugQuery draws all, Riverwood downview): first-draw camera = water reflection (eye z 301 vs main 634);
