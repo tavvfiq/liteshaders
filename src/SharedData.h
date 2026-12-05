@@ -153,10 +153,12 @@ namespace SharedData
 	// Feature compute passes in the middle of a frame (Feature::Prepass): uploads a dirty b6 now instead of on the
 	// next frame, so the dispatch and this frame's draws see the same data, and binds CS b4-b6 plus the engine's
 	// PerFrame at b12 (main camera at the start of the world pass; CS StartDeferred binds the same buffer).
-	void BindForCompute();
+	void BindForCompute(bool a_mainCamera = false);  // true: b12 = main-camera snapshot (as BindForPost), not the last upload
 	// PS b12 = main-camera PerFrame in the forward depth convention (Reverse-Z), for a LiteShaders pixel pass that
 	// reads depth inside the world pass (the caller's StateBackup restores the slot)
-	void BindPerFramePS();
+	void BindPerFramePS(bool a_mainCamera = false);
+	// the main-camera PerFrame snapshot (first world upload, forward depth convention) while fresh, else the engine buffer
+	ID3D11Buffer* MainCameraPerFrame();
 
 	// Main-camera PerFrame snapshot. The engine rewrites its PerFrame buffer for first-person and other
 	// views after the world pass, so post passes get a copy taken at the last world-pass upload

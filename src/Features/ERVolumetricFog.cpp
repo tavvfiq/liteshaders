@@ -408,8 +408,10 @@ private:
 		D3D::StateBackup backup;  // the engine's targets, shaders and slots come back as they were
 		c->OMSetRenderTargets(0, nullptr, nullptr);  // the depth buffer is read below
 		RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
-		SharedData::BindForCompute();  // CS b4-b6 + engine PerFrame b12 (main camera)
-		SharedData::BindPerFramePS();  // the composite reconstructs positions from depth too
+		// CS b4-b6 + b12 = the main-camera snapshot, the same camera the reprojection's previous matrices come from
+		// (review ER-1: the engine's last upload before this point can be another camera -> far-ridge fog flicker)
+		SharedData::BindForCompute(true);
+		SharedData::BindPerFramePS(true);  // the composite reconstructs positions from depth too
 		depth = D3D::DepthSRV();       // again with the DSV unbound: the Reverse-Z forward mirror can refresh now
 
 		// ---- constants ----
