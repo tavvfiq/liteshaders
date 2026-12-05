@@ -19,6 +19,25 @@ namespace
 				 RE::BSShader::Type::Particle, RE::BSShader::Type::DistantTree, RE::BSShader::Type::Utility })
 			g_core.classes[t] = true;
 	}
+
+	// one core key, type-checked (review CORE-3): a wrong type keeps the default and is logged; json::value threw
+	// type_error instead, and the catch below then discarded the whole file, every feature's settings included
+	template <class T>
+	void Read(const nlohmann::json& a_j, const char* a_key, T& a_out)
+	{
+		if (!a_j.contains(a_key))
+			return;
+		const auto& v = a_j[a_key];
+		bool ok = false;
+		if constexpr (std::is_same_v<T, bool>)
+			ok = v.is_boolean();
+		else
+			ok = v.is_number_integer() && v.get<std::int64_t>() >= 0 && v.get<std::uint64_t>() <= std::numeric_limits<T>::max();
+		if (ok)
+			a_out = v.get<T>();
+		else
+			logger::warn("settings: '{}' has the wrong type ({}), default {} kept", a_key, v.dump(), a_out);
+	}
 }
 
 namespace Config
@@ -42,20 +61,23 @@ namespace Config
 		try {
 			std::ifstream in(path);
 			g_raw = nlohmann::json::parse(in, nullptr, true, true);
+			if (!g_raw.is_object())  // an array / string root: Save's ["features"] would throw inside the Present hook
+				throw std::runtime_error("the top level is not a JSON object");
 			const auto& j = g_raw;
-			g_core.debugLog = j.value("debugLog", g_core.debugLog);
-			g_core.menuKey = j.value("menuKey", g_core.menuKey);
-			g_core.replaceShaders = j.value("replaceShaders", g_core.replaceShaders);
-			g_core.postProcess = j.value("postProcess", g_core.postProcess);
-			g_core.shaderHotReload = j.value("shaderHotReload", g_core.shaderHotReload);
-			g_core.precompileShaders = j.value("precompileShaders", g_core.precompileShaders);
-			g_core.throttleWaterCubemap = j.value("throttleWaterCubemap", g_core.throttleWaterCubemap);
-			g_core.perfOverlay = j.value("perfOverlay", g_core.perfOverlay);
-			g_core.perfOverlayKey = j.value("perfOverlayKey", g_core.perfOverlayKey);
+			Read(j, "debugLog", g_core.debugLog);
+			Read(j, "menuKey", g_core.menuKey);
+			Read(j, "replaceShaders", g_core.replaceShaders);
+			Read(j, "postProcess", g_core.postProcess);
+			Read(j, "shaderHotReload", g_core.shaderHotReload);
+			Read(j, "precompileShaders", g_core.precompileShaders);
+			Read(j, "throttleWaterCubemap", g_core.throttleWaterCubemap);
+			Read(j, "perfOverlay", g_core.perfOverlay);
+			Read(j, "perfOverlayKey", g_core.perfOverlayKey);
 			if (j.contains("classes") && j["classes"].is_object()) {
 				// older files saved a class's old default; keep the new default instead:
 				// classesVersion < 2: ImageSpace (was unsupported, always false); < 3: Utility (was opt-in)
-				const int classesVersion = j.value("classesVersion", 1);
+				std::uint32_t classesVersion = 1;
+				Read(j, "classesVersion", classesVersion);
 				for (auto& [name, value] : j["classes"].items()) {
 					for (int t = 1; t < RE::BSShader::Type::Total; ++t) {
 						if ((t == RE::BSShader::Type::ImageSpace && classesVersion < 2) ||
@@ -99,6 +121,9 @@ namespace Config
 			{
 				std::ofstream out(tmp, std::ios::trunc);
 				out << g_raw.dump(2);
+				out.flush();
+				if (!out.good())  // disk full / blocked: keep the previous file instead of renaming a truncated one over it
+					throw std::runtime_error("write to " + tmp.string() + " failed");
 			}
 			std::filesystem::rename(tmp, path);
 			logger::info("settings: saved {}", path.string());

@@ -1,6 +1,37 @@
 LiteShaders changelog
 =====================
 
+0.30.6 (2026-12-05) - Water effect on dry ground when the camera looks down (confirmed fixed in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.5.
+  - Water tiles (b5 WaterData: caustics, shore wetness, snow / skylight water tests) now use the main camera eye
+    (RE::Main::WorldRootCamera). They were built at the frame's first draw from posAdjust, which with water in view is
+    the water-reflection camera (eye mirrored below the water): in game (Riverwood, third-person downview) draws 1-235
+    eye z 301, sun shadow 236-1342 z 15600, main 1343+ z 634 -> water read at ~800 instead of 467, above the camera, so
+    every pixel got caustics / wetness, stronger the steeper the camera looked down. Test: test_water1 in
+    tools/test_review_fixes.py.
+  Install: copy releases/0.30.6/LiteShaders over the previous install. No shader change.
+
+0.30.5 (2026-12-05) - Six fixes from the feature review (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.4. Findings: docs/REVIEW-2026-12-05-features.md.
+  Fixes reviewed by a fresh reviewer (opus): 0 Critical, 2 Important (both fixed), 6 Minor (4 fixed, 2 deferred).
+  - TERR-1 Terrain Blending: an unbraced if sent every z-prepass draw (objects, grass, far terrain) twice; now only
+    terrain gets its extra first draw (Bottled).
+  - CORE-3 Settings.json: core keys are type-checked one by one (a wrong type keeps that key's default and is logged;
+    before, it threw and the whole file, every feature's settings included, was dropped and lost at the next Save);
+    unsigned keys range-checked; a non-object top level is refused at Load; Save keeps the old file if the write fails.
+  - ER-2 ER Atmosphere / ER Light Shafts: sky threshold 0.999999 like ER fog since 0.11.4 (0.9999 read ridges ~150k
+    units out as sky); the old saved default 0.9999 is migrated; slider shows 6 decimals.
+  - LIGHT-2 Deferred lights under Reverse-Z: LLF contact shadows march forward depth (ReverseZ::ForwardDepth), as the
+    forward-lit pixels do (was reversed depth read as forward).
+  - ER-1 ER Volumetric Fog shades with the main-camera snapshot (first world upload), the camera its reprojection
+    already used for the previous frame (SharedData::MainCameraPerFrame; BindForCompute / BindPerFramePS opt-in).
+    Lead for the open ER fog distant-ridge flicker. Other compute passes unchanged.
+  - CORE-1 Shader cache: Data\ShaderCache\LiteShaders\<generation>\; older generations and the old flat .bin files
+    are deleted at game start on a background thread (one MO2 overwrite held 12,147 files / 418 MB). First start
+    after this update recompiles once.
+  - tools/test_review_fixes.py (6 tests, each fails with its fix reverted).
+  Install: copy releases/0.30.5/LiteShaders over the previous install. No shader change.
+
 0.30.4 (2026-12-05) - Frame generation: one Streamline frame token per present (fix)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.3.
   - 0.30.3 in game: frame generation runs (DebugQuery fg: state running, presented 2, capture ok), but Streamline

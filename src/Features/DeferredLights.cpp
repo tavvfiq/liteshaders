@@ -14,6 +14,7 @@
 // Off (both phases, the default until confirmed in game) = no b13 change, no pass, MASKS2 stays R16G16 and the
 // composite keeps its old variant: the frame is today's.
 #include "Features/DeferredLights.h"
+#include "Features/ReverseZ.h"
 
 #include "Feature.h"
 #include "PerfOverlay.h"
@@ -304,7 +305,10 @@ public:
 			sceneDepth = a_in.depth;
 			sceneDepth->AddRef();
 		}
-		c->CSSetShaderResources(kSceneDepthSlot, 1, &sceneDepth);
+		// review LIGHT-2: under Reverse-Z the PS t17 view is reversed depth; the light pass marches forward depth like the
+		// forward-lit pixels (ReverseZ::ForwardDepth returns the forward mirror, or the view itself when not converted)
+		ID3D11ShaderResourceView* marchDepth = ReverseZ::ForwardDepth(sceneDepth);
+		c->CSSetShaderResources(kSceneDepthSlot, 1, &marchDepth);
 		// phase 3: the LLF local shadow cache (projections t102, slices t103) the Lighting PS shadowed the same lights with
 		const bool shadowedPass = (static_cast<std::uint32_t>(lastParams[3] + 0.5f) & kInputShadowedLights) != 0;
 		ID3D11ShaderResourceView* localShadow[2]{};

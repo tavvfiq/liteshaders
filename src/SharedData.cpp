@@ -139,7 +139,7 @@ namespace
 	}
 
 	// One b5 WaterData tile: port of Bottled Util::TryGetWaterData (src/Utils/Game.cpp). Runtime only: the loaded cell at
-	// eye + offset (TES::GetCell, null outside the loaded grid). xyz = average of the cell water's (or the worldspace
+	// main-camera eye + offset (TES::GetCell, null outside the loaded grid). xyz = average of the cell water's (or the worldspace
 	// water's) deep and shallow colour x the weather's water multiplier; w = cell water height - eye z
 	// (GetExteriorWaterHeight: -NI_INFINITY without water). No cell = (1, 1, 1, -FLT_MAX), Bottled's "no water".
 	SharedData::float4 TryGetWaterData(float a_offsetX, float a_offsetY)
@@ -149,7 +149,13 @@ namespace
 		auto*                    tes = RE::TES::GetSingleton();
 		if (!shadowState || !tes)
 			return none;
+		// main camera eye, the camera Lighting / grass shade with (CameraPosAdjust). Not posAdjust: UpdateShared runs at the
+		// frame's first draw, which can be the water-reflection camera (eye mirrored under the water: the height came out
+		// above the main camera, caustics / wetness on dry ground, worse the steeper the third-person camera looks down)
+		// or the sun shadow camera (other cell grid). posAdjust is the fallback before the camera exists.
 		auto position = shadowState->GetRuntimeData().posAdjust.getEye();
+		if (const auto* camera = RE::Main::WorldRootCamera())
+			position = camera->world.translate;
 		position.x += a_offsetX;
 		position.y += a_offsetY;
 		auto* cell = tes->GetCell(position);
@@ -448,15 +454,7 @@ namespace SharedData
 		// main-camera snapshot when we have one, else the engine buffer (standardized under Reverse-Z: the depth
 		// handed to post passes is the forward copy)
 		ID3D11Buffer* buffers[] = { g_permutationCB.Get(), g_sharedCB.Get(), g_featureCB.Get() };
-		ID3D11Buffer* frame = ReverseZ::ForwardPerFrame(EnginePerFrame());
-		if (CameraAge() <= kMaxPostCameraAge && g_frameCB) {
-			D3D11_MAPPED_SUBRESOURCE mapped{};
-			if (SUCCEEDED(D3D::context->Map(g_frameCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-				std::memcpy(mapped.pData, g_frameCache.data(), kFrameBytes);
-				D3D::context->Unmap(g_frameCB.Get(), 0);
-				frame = g_frameCB.Get();
-			}
-		}
+		ID3D11Buffer* frame = MainCameraPerFrame();
 		auto* c = D3D::context;
 		c->PSSetConstantBuffers(4, 3, buffers);
 		c->CSSetConstantBuffers(4, 3, buffers);
@@ -483,7 +481,22 @@ namespace SharedData
 		g_featureDirty = true;
 	}
 
-	void BindForCompute()
+	// the main-camera snapshot (first world upload, standardized) in g_frameCB while it is fresh, else the engine buffer
+	// (standardized copy under Reverse-Z)
+	ID3D11Buffer* MainCameraPerFrame()
+	{
+		if (CameraAge() <= kMaxPostCameraAge && g_frameCB) {
+			D3D11_MAPPED_SUBRESOURCE mapped{};
+			if (SUCCEEDED(D3D::context->Map(g_frameCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+				std::memcpy(mapped.pData, g_frameCache.data(), kFrameBytes);
+				D3D::context->Unmap(g_frameCB.Get(), 0);
+				return g_frameCB.Get();
+			}
+		}
+		return ReverseZ::ForwardPerFrame(EnginePerFrame());
+	}
+
+	void BindForCompute(bool a_mainCamera)
 	{
 		if (!g_sharedCB)
 			return;
@@ -493,13 +506,14 @@ namespace SharedData
 		}
 		ID3D11Buffer* buffers[] = { g_permutationCB.Get(), g_sharedCB.Get(), g_featureCB.Get() };
 		D3D::context->CSSetConstantBuffers(4, 3, buffers);
-		ID3D11Buffer* frame = ReverseZ::ForwardPerFrame(EnginePerFrame());  // standardized copy under Reverse-Z
+		// standardized copy under Reverse-Z; a_mainCamera: the snapshot (review ER-1: the last upload can be another camera)
+		ID3D11Buffer* frame = a_mainCamera ? MainCameraPerFrame() : ReverseZ::ForwardPerFrame(EnginePerFrame());
 		D3D::context->CSSetConstantBuffers(12, 1, &frame);
 	}
 
-	void BindPerFramePS()
+	void BindPerFramePS(bool a_mainCamera)
 	{
-		ID3D11Buffer* frame = ReverseZ::ForwardPerFrame(EnginePerFrame());
+		ID3D11Buffer* frame = a_mainCamera ? MainCameraPerFrame() : ReverseZ::ForwardPerFrame(EnginePerFrame());
 		D3D::context->PSSetConstantBuffers(12, 1, &frame);
 	}
 

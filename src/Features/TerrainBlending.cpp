@@ -189,9 +189,10 @@ public:
 						ResetTerrainDepth();
 					renderTerrainDepth = inTerrain;
 				}
-				if (inTerrain)
+				if (inTerrain) {  // review TERR-1: braced, or every z-prepass draw went out twice
 					Prof::Scope engine(Prof::kEngine);
 					RenderPassImmediately::func(a_pass, a_technique, a_alphaTest, a_renderFlags);  // first of two draws
+				}
 			} else if (SharedData::inMainWorld && !Hooks::InCubemapRender() && a_pass->shaderProperty && a_pass->shader &&
 					   a_pass->shader->shaderType.get() == RE::BSShader::Type::Lighting) {
 				if (a_pass->shaderProperty->flags.all(Flag::kMultiTextureLandscape)) {

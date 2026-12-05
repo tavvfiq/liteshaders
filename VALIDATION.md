@@ -982,3 +982,20 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   the 0.30.3 cause), presents without a new token 2; 0 Streamline errors / skipped presents (0.30.3: 610 in ~2 min).
   DLSS on/off while generating: DLAA rebuilt cleanly, Reflex on <-> on + boost. User: "smooth, no input lag at 2x,
   no HUD smear so far". Not yet: 3x / 4x / Dynamic, menus / loading / fast travel, VRAM warning, overlays.
+
+## 0.30.5 (2026-12-05) - six feature-review fixes
+- Findings docs/REVIEW-2026-12-05-features.md (TERR-1, CORE-3, ER-2, LIGHT-2, ER-1, CORE-1). tools/test_review_fixes.py
+  0/6 -> 6/6 before the fixes; fresh review (opus): 0 Critical, 2 Important (CORE-3 non-object root then Save throws in
+  the Present hook; CORE-1 exception escaping the detached prune thread), both fixed RED -> GREEN; minors fixed: failed
+  delete logged, unsigned range check, test order check (stamp before prune), LIGHT-2 test pinned to ForwardDepth.
+  Deferred minors: ER fog snapshot up to 2 frames old on frames without a world camera upload; double g_frameCB fill.
+- Suite: test_review_fixes 6/6, test_framegen_math 9/9, test_framegen_wiring 20/20, test_dlss_math 9/9,
+  test_dlss_wiring 4/4, test_fetch_nvidia 6/6, test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11.
+  xmake -y ok, 0 warnings.
+- In game (user, 2026-12-05, on 0.30.6): "the fixes are working". user-confirmed-runtime.
+
+## 0.30.6 (2026-12-05) - water tiles from the main camera
+- In game 0.30.5 (DebugQuery draws all, Riverwood downview): first-draw camera = water reflection (eye z 301 vs main 634);
+  kRAW_WATER written by 4 draws; screenshot shows caustics over cobblestones. test_water1 RED -> GREEN.
+- Suite all green (review_fixes 7/7 + 8 other files), xmake 0 warnings.
+- In game (user, 2026-12-05): downview over Riverwood no longer shows the water effect on dry ground. user-confirmed-runtime.
