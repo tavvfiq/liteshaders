@@ -1035,3 +1035,17 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   features (TERR-6 restore reachable), PrewarmStep (ReleaseRetired) runs at Present on the render thread.
 - Suite all green (batch_c 9/9, batch_a 10/10, review_fixes 7/7, 8 more files); xmake 0 warnings. No shader change
   (compile_test not rerun). In game: user-confirmed 2026-12-05 ("fixes works").
+
+## 0.30.9 (2026-12-05) - review round D (FX-2, ER-6)
+- In-game queries before the fix (0.30.8, user session): DynamicCubemaps compiling -> running in 0.47 s at load; the
+  valid[] flags are never cleared, so FX-2's window is load -> first publish only. Toggling Dynamic Cubemaps rebuilds
+  every replaced shader (>= 20 frames vanilla look), which masks the window. ER fog went idle 11:11:35.5 -> running
+  11:11:46.9 across that rebuild (an ER-6 transition, logged). One-frame effects not captured on screen.
+- tools/test_batch_d.py 0/2 -> 2/2, then review pass 0/3 -> 3/3.
+- Fresh review (opus): Important I-1: the same-frame flag relies on ISSAOComposite drawing after the fog call site,
+  never verified. Fixed: the order is detected and logged once; composite-first frames get the previous frame's
+  decision. Minors fixed: dead engine-cube fallback removed (M-3), FlushLiteParams reused (M-5). Deferred: M-1
+  non-blended Effect draws before the call site now get vanilla fog (speculative, none confirmed); M-2 the grey default
+  cube shows on absolute-value reads (interior water mip 0, particle refraction) during the start-up window; M-4 a
+  failed cubemap compute compile keeps DYNAMIC_CUBEMAPS compiled in (pre-existing; should Fail()).
+- Suite all green (batch_d 3/3 + 11 files); xmake 0 warnings. No shader change. In game: untested.

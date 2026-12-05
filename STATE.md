@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.30.8 (CURRENT.txt). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.30.9 (CURRENT.txt). Review round D (FX-2, ER-6) on top of 0.30.8 (see CHANGELOG). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -32,6 +32,9 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
+- 0.30.9 in game (untested): log line "[ERVolumetricFog] ISSAOComposite draws after the fog call site" (a warning
+  instead means the other order: report it); open / close the world map with ER fog on (no fog flash); first seconds
+  after loading a save (no black reflections / water). Then: LIGHT-1.
 - 0.30.8 confirmed in game (user, 2026-12-05); was: exterior day / night with sun and moons (no sun-disc or moon change; LLF contact
   shadows / hair shadows after the sky look right); toggle Terrain Blending off and on (land fade comes back, log
   "bEnableLandFade restored"); several define-changing toggles in a row (no growth, no crash); HiZ occlusion with
@@ -95,7 +98,7 @@ findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-fea
 - 0.6.0 untested in game. Untuned: rig brightness, AO strength, contact-shadow noise (no denoise; relies on TAA).
   Lighting shaders heavier (3 extra light evaluations) - first shader-cache build slower.
 - ER fog: off by default; water keeps vanilla fog; ER Atmosphere must be turned off by hand; depends on the SSGI
-  BlendedDecals call-site hook and on ISSAOComposite running after it (unverified in game).
+  BlendedDecals call-site hook and on ISSAOComposite running after it (0.30.9 logs the order once; guarded if not).
 - LLF: vanilla fallback draws (compiling/failed permutations) get no global point lights (= CS); lists persist until
   cell reload after turning LLF off; iMagicLightMaxCount not restored when LLF off.
 - User's Settings.json has CS SSGI on: it shows Inactive while ER AO runs (its ScreenSpaceShadows entry is ignored
