@@ -30,7 +30,9 @@ def read(rel):
 def test_fx2_cubemap_fallback_before_first_publish():
     s = read("Features/DynamicCubemaps.cpp")
     fb = body(s, "ID3D11ShaderResourceView* Fallback() const")
-    assert "defaultCubemap" in fb and "kREFLECTIONS" in fb, "no default / engine cube fallback"
+    assert "defaultCubemap" in fb, "no default cube fallback"
+    # fix review M-3: the engine cube branch could never run (and is the water-cube pass's render target)
+    assert "kREFLECTIONS" not in fb, "dead engine-cube fallback"
     up = body(s, "void Update()")
     assert "Fallback()" in up, "PS t30 / t31 still null before the first publish"
     assert up.index("EnsureResources()") < up.index("ShadersReady()"), "the default cube is only loaded after the compile"
@@ -45,10 +47,21 @@ def test_er6_fog_flag_decided_in_the_same_frame():
     fbd = body(s, "void FrameBoundary() override")
     assert "PushLite(false)" in fbd and "lastFrame + 1 == frame" not in fbd, "b13 still predicted from the previous frame"
     ao = body(s, "void AfterOpaque()")
-    assert ao.count("SharedData::FlushLite()") >= 2, "the run / idle decision is not uploaded before ISSAOComposite (both paths)"
+    assert ao.count("SharedData::FlushLiteParams()") >= 2, "the run / idle decision is not uploaded before ISSAOComposite (both paths)"
     assert re.search(r"bool Running\(\) const \{[^}]*lastFrame == frame", s), "Running() still true one frame after the fog stopped"
-    sd = read("SharedData.cpp")
-    assert "Upload(g_liteCB.Get(), g_liteMirror)" in body(sd, "void FlushLite()"), "no immediate b13 upload"
+    # fix review M-5: the existing FlushLiteParams, no duplicate
+    assert "void FlushLite()" not in read("SharedData.cpp"), "duplicate of FlushLiteParams"
+
+
+# ER-6 fix review I-1: the same-frame flag needs ISSAOComposite after the fog call site (unverified in game). The order
+# is detected and logged; if ISSAOComposite comes first, it gets the previous frame's decision (the pre-ER-6 behaviour)
+def test_er6_order_detected_and_guarded():
+    iss = read("ImageSpaceShaders.cpp")
+    assert "ERVolumetricFog_BeforeFogComposite()" in iss, "the replica ISSAOComposite does not report to ER fog"
+    s = read("Features/ERVolumetricFog.cpp")
+    before = body(s, "void BeforeFogComposite()")
+    assert "calledFrame == frame" in before and "lastFrame + 1 == frame" in before and "FlushLiteParams()" in before, "no previous-frame decision when the composite comes first"
+    assert "saoFirst" in before and "saoFirst = true" in body(s, "void AfterOpaque()"), "the order is not detected at the call site"
 
 
 if __name__ == "__main__":

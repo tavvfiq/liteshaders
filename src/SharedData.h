@@ -100,9 +100,6 @@ namespace SharedData
 	inline constexpr std::size_t kLinearLightingOffset = 944;
 	void SetFeatureData(std::size_t a_offset, const void* a_data, std::size_t a_size);
 	void SetLiteParams(const void* a_data, std::size_t a_size, std::size_t a_offset = 0);
-	// render thread: upload pending b13 changes now instead of at the next frame's first draw (review ER-6: a decision
-	// made mid-frame that later draws in the same frame must see)
-	void FlushLite();
 	// Upload b13 now if dirty: for a Prepass value the main world's draws need this frame, not next (ER GI eye offset).
 	// Draws already issued keep the old contents (dynamic buffer, map-discard).
 	void FlushLiteParams();

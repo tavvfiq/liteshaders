@@ -210,15 +210,10 @@ public:
 		return valid[1] ? envReflections.srv.Get() : EnvSRV();
 	}
 
-	// before the first publish: Bottled's default cube (loaded with the resources), else the engine reflection cube;
-	// null only before either exists (shortcut: unfiltered, the roughness mips clamp to the default cube's 6)
-	ID3D11ShaderResourceView* Fallback() const
-	{
-		if (defaultCubemap)
-			return defaultCubemap.Get();
-		return d3d_cast<ID3D11ShaderResourceView>(
-			RE::BSGraphics::Renderer::GetSingleton()->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].SRV);
-	}
+	// before the first publish: Bottled's default cube, loaded with the resources (null only before the engine cube exists).
+	// shortcut: a flat grey cube, so absolute-value reads (interior water mip 0, particle refraction) show a grey sheen
+	// until the first publish; the roughness mips clamp to its 6
+	ID3D11ShaderResourceView* Fallback() const { return defaultCubemap.Get(); }
 
 private:
 	void SetStatus(const char* a_status)

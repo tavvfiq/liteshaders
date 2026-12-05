@@ -529,14 +529,6 @@ namespace SharedData
 	}
 	bool          InInterior() { return IsInterior(); }
 
-	void FlushLite()
-	{
-		if (g_liteDirty && g_liteCB) {
-			g_liteDirty = false;
-			Upload(g_liteCB.Get(), g_liteMirror);
-		}
-	}
-
 	void SetLiteParams(const void* a_data, std::size_t a_size, std::size_t a_offset)
 	{
 		if (!a_data || a_offset >= kLiteCBSize)

@@ -17,6 +17,7 @@
 #include "Config.h"
 #include "D3D.h"
 #include "Deferred.h"
+#include "Features/ERVolumetricFog.h"
 #include "Features/LinearLighting.h"
 #include "Features/VolumetricLighting.h"
 #include "ShaderCompiler.h"
@@ -297,8 +298,10 @@ namespace ImageSpaceShaders
 		}
 		if (entry->verdict != 1)
 			return nullptr;
-		if (std::string_view{ shader.originalShaderName } == kSupported[0])
+		if (std::string_view{ shader.originalShaderName } == kSupported[0]) {
 			g_replicaUsed = true;  // ER fog asks about the fog composite only
+			ERVolumetricFog_BeforeFogComposite();  // its b13 flag must be this frame's before the draw (review ER-6)
+		}
 		return entry->ps.Get();
 	}
 

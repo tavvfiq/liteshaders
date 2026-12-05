@@ -352,6 +352,27 @@ public:
 	// ran this frame (ER Atmosphere's post pass, later in the same frame); review ER-6: was "ran this or last frame"
 	bool Running() const { return enabled && !failed && lastFrame == frame; }
 
+	// fix review I-1: the same-frame flag (review ER-6) needs ISSAOComposite after AfterOpaque. Which order the engine uses
+	// is logged once; if the composite comes first (seen at AfterOpaque), it gets the previous frame's decision, the
+	// pre-ER-6 behaviour. Frames with no call site at all (world map) keep the vanilla default.
+	void BeforeFogComposite()
+	{
+		if (!enabled || failed)
+			return;
+		if (calledFrame == frame) {
+			if (!orderLogged) {
+				orderLogged = true;
+				logger::info("[{}] ISSAOComposite draws after the fog call site (same-frame fog flag)", Id());
+			}
+			return;
+		}
+		saoFrame = frame;
+		if (saoFirst) {
+			PushLite(lastFrame != ~0u && lastFrame + 1 == frame);
+			SharedData::FlushLiteParams();
+		}
+	}
+
 	void DrawOverlayStats() override
 	{
 		ImGui::Text("ER fog: %s", status);
@@ -366,14 +387,18 @@ public:
 		if (!enabled || failed || !SharedData::inMainWorld || lastFrame == frame)
 			return;
 		calledFrame = frame;
+		if (saoFrame == frame && !saoFirst) {  // fix review I-1: the fog composite drew before this call site this frame
+			saoFirst = true;
+			logger::warn("[{}] ISSAOComposite drew before the fog call site: it gets the previous frame's decision", Id());
+		}
 		try {
 			Run();
 			if (lastFrame != frame)
 				PushLite(false);  // idled (map, rebuild, no target): the vanilla fog stays this frame
-			SharedData::FlushLite();  // review ER-6: ISSAOComposite and the blended draws later this frame see the decision
+			SharedData::FlushLiteParams();  // review ER-6: ISSAOComposite and the blended draws later this frame see the decision
 		} catch (const std::exception& e) {
 			PushLite(false);  // the vanilla fog must come back at once (FrameBoundary stops for a failed feature)
-			SharedData::FlushLite();
+			SharedData::FlushLiteParams();
 			Fail(std::string("fog pass failed: ") + e.what());
 		}
 	}
@@ -609,6 +634,9 @@ private:
 		std::chrono::steady_clock::time_point start{};
 	} probe, probeLast;
 	std::uint32_t calledFrame = ~0u;
+	std::uint32_t saoFrame = ~0u;     // frame the replica ISSAOComposite drew before the call site (fix review I-1)
+	bool          saoFirst = false;   // seen: ISSAOComposite before AfterOpaque
+	bool          orderLogged = false;
 	bool          lastShadows = false, lastHistory = false;                           // injected volume of the last run
 	float                                   prevViewProj[16]{};  // last frame's main camera (Run)
 	std::array<float, 4>                    prevPosAdjust{};
@@ -626,3 +654,4 @@ static Feature::Registrar<ERVolumetricFog> reg;
 
 void ERVolumetricFog_AfterOpaque() { Feature::Registrar<ERVolumetricFog>::instance.AfterOpaque(); }
 bool ERVolumetricFog_Running() { return Feature::Registrar<ERVolumetricFog>::instance.Running(); }
+void ERVolumetricFog_BeforeFogComposite() { Feature::Registrar<ERVolumetricFog>::instance.BeforeFogComposite(); }
