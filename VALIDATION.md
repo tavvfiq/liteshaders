@@ -1014,3 +1014,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   would see reversed depth; needs opt-in Reverse-Z plus a rare detour failure).
 - Suite all green (batch_a 10/10, review_fixes 7/7, 8 more files); compile_test 6003/6003 incl. ISWaterBlend (PSHADER, + ENABLE_LL); xmake 0 warnings.
   In game: untested.
+- In game 0.30.7 (2026-12-05, shoreline, DLSS + FG + ER TAA + LL + Reverse-Z on): log "[ImageSpace]
+  BSImagespaceShaderISWaterBlend: replica pixel shader active (1 constants + 1 inputs verified)"; Render hook installed;
+  both water targets RGBA16F; kWATER_1 / kWATER_2 at post hold premultiplied coverage (alpha 0..1 on exactly the water
+  surface, 49.6% of the frame, 0 elsewhere: the clear works; on 0.30.5 both were all zero). runtime-evidenced; visual
+  check (turning, 1st / 3rd toggle, kill cams) pending.
