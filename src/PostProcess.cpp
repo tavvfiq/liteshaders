@@ -193,16 +193,21 @@ namespace PostProcess
 		// outside the lock: the job takes it when it finishes
 		ShaderCompiler::Enqueue([this, requests = a_requests()]() {
 			std::vector<ComPtr<ID3D11ComputeShader>> set;
-			for (const auto& r : requests) {
-				ComPtr<ID3D11ComputeShader> cs;
-				if (auto code = ShaderCompiler::Compile(r))
-					D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
-				if (!cs) {
-					logger::error("{} ({}) failed to compile", r.file.string(), r.entry);
-					set.clear();
-					break;
+			try {
+				for (const auto& r : requests) {
+					ComPtr<ID3D11ComputeShader> cs;
+					if (auto code = ShaderCompiler::Compile(r))
+						D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
+					if (!cs) {
+						logger::error("{} ({}) failed to compile", r.file.string(), r.entry);
+						set.clear();
+						break;
+					}
+					set.push_back(std::move(cs));
 				}
-				set.push_back(std::move(cs));
+			} catch (const std::exception& e) {  // published as failed: busy must clear or the owner idles for the session
+				logger::error("compute shader job threw: {}", e.what());
+				set.clear();
 			}
 			std::scoped_lock guard(lock);
 			result = std::move(set);

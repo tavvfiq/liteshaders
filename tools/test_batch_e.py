@@ -61,6 +61,28 @@ def test_light1_setup_no_longer_compiles():
         assert "CompileCS()" not in setup, f"{f}: SetupResources still compiles on the render thread"
 
 
+# fix review I-1: FrameBoundary must poll the variant Prepass wants, or the two keys can cancel each other every frame
+def test_light1_hiz_polls_one_key():
+    s = read("Features/HiZOcclusion.cpp")
+    assert "PollShaders(wantedReverse)" in body(s, "void FrameBoundary() override"), "FrameBoundary polls a predicted key"
+    assert "wantedReverse = wantReverse" in body(s, "void Prepass() override"), "Prepass does not record its key"
+
+
+# fix review I-2: a job that throws must still publish (failed), or the feature stays "compiling" for the session
+def test_light1_job_exception_publishes_failure():
+    poll = body(read("PostProcess.cpp"), "AsyncComputeSet::State AsyncComputeSet::Poll(")
+    job = poll[poll.index("ShaderCompiler::Enqueue("):]
+    assert "catch (" in job and job.index("catch (") < job.index("arrived = true"), "a throwing job leaves busy set"
+
+
+# fix review M-4 (re-graded): Skylighting / IBL compile failure fails the feature from FrameBoundary (main menu), not at
+# the first exterior / reflections frame with a mid-session shader-cache clear
+def test_light1_sky_ibl_fail_early():
+    for f in ("Skylighting", "IBL"):
+        fb = body(read(f"Features/{f}.cpp"), "void FrameBoundary() override")
+        assert "kFailed" in fb and "Fail(" in fb, f"{f}: a failed compile surfaces only at its first Prepass"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

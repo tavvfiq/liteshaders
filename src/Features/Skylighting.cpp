@@ -229,8 +229,10 @@ public:
 	// ---- per frame: reset after a load screen (CS MenuOpenCloseEventHandler) or while disabled ----
 	void FrameBoundary() override
 	{
-		if (enabled)
-			PollShaders();
+		// review LIGHT-1: compile from the main menu on; a failed first compile fails the feature here (main menu), before
+		// its define is in the world's shaders (it failed in SetupResources before)
+		if (enabled && PollShaders() == PostProcess::AsyncComputeSet::State::kFailed && shaders.empty())
+			return Fail("Skylighting/UpdateProbesCS.hlsl failed to compile, see the log");
 		const bool loading = MenuOpen(RE::LoadingMenu::MENU_NAME);
 		if ((wasLoading && !loading) || !enabled)
 			queuedReset = true;

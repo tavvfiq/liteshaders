@@ -186,7 +186,7 @@ public:
 		const bool ran = lastRunFrame == frame;
 		++frame;
 		if (enabled && hooked)
-			PollShaders(ReverseZ::Active());  // review LIGHT-1: compile from the main menu on, not in the first world frame
+			PollShaders(wantedReverse);  // review LIGHT-1: compile from the main menu on (the variant Prepass last wanted)
 		ClearThreadLists();  // raw pointers registered after this frame's Prepass may be freed before the next one
 		lastCulled = culledThisFrame.exchange(0, std::memory_order_relaxed);
 
@@ -227,6 +227,7 @@ public:
 		// holds the reversed main projection too. Not from the format (review LIGHT-4): Terrain Blending's R32F blended copy
 		// is forward, only a converted engine target's own view is reversed.
 		const bool wantReverse = ReverseZ::IsReversedView(depthSRV);
+		wantedReverse = wantReverse;  // FrameBoundary polls the same key (one ready slot: two keys would cancel each other)
 		switch (PollShaders(wantReverse)) {
 		case PostProcess::AsyncComputeSet::State::kCompiling:
 			return SetStatus("compiling");  // no culling meanwhile (FrameBoundary drops the flags)
@@ -609,6 +610,7 @@ private:
 	};
 	PostProcess::AsyncComputeSet             compileSet;  // review LIGHT-1: compiled on the pool
 	std::vector<ComPtr<ID3D11ComputeShader>> shaders;     // kLevel0, kDownsample, kTest (the set for `reverse` once ready)
+	bool                                     wantedReverse = ReverseZ::Active();  // Prepass's last key (before it: the latch)
 	ComPtr<ID3D11Buffer>                    boundsBuffer, resultsBuffer;
 	ComPtr<ID3D11ShaderResourceView>        boundsSRV;
 	ComPtr<ID3D11UnorderedAccessView>       resultsUAV;

@@ -148,8 +148,10 @@ public:
 	// ---- b6 every frame: EnableIBL follows the feature and the scene (CS GetCommonBufferData) ----
 	void FrameBoundary() override
 	{
-		if (enabled)
-			PollShaders();
+		// review LIGHT-1: compile from the main menu on; a failed first compile fails the feature here (main menu), before
+		// its define is in the world's shaders (it failed in SetupResources before)
+		if (enabled && PollShaders() == PostProcess::AsyncComputeSet::State::kFailed && shaders.empty())
+			return Fail("IBL/DiffuseIBLCS.hlsl failed to compile, see the log");
 		const auto& s = settings;
 		IBLCB cb{};
 		cb.EnableIBL = enabled && !SceneDisabled();
