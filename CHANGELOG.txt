@@ -1,7 +1,7 @@
 LiteShaders changelog
 =====================
 
-0.30.6 (2026-12-05) - Water effect on dry ground when the camera looks down
+0.30.6 (2026-12-05) - Water effect on dry ground when the camera looks down (confirmed fixed in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.5.
   - Water tiles (b5 WaterData: caustics, shore wetness, snow / skylight water tests) now use the main camera eye
     (RE::Main::WorldRootCamera). They were built at the frame's first draw from posAdjust, which with water in view is
