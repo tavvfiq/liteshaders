@@ -179,20 +179,41 @@ public:
 		updatedFrame = frame;
 		TakeCompiled();
 		try {
-			if (ShadersReady() && EnsureResources())
+			// resources first (review FX-2): the default cube is then loaded while the compute shaders still compile; both
+			// run every frame so the compile does not wait for the engine cube
+			const bool resources = EnsureResources();
+			if (ShadersReady() && resources)
 				Step();
 		} catch (const std::exception& e) {
 			Fail(e.what());
 		}
-		// Bottled PostDeferred: PS t30 reflections cube (or env when reflections are off), t31 env cube; null until valid
-		const bool refl = activeReflections && valid[1];
-		ID3D11ShaderResourceView* views[2]{ failed ? nullptr : (refl ? envReflections.srv.Get() : (valid[0] ? env.srv.Get() : nullptr)),
-			failed ? nullptr : (valid[0] ? env.srv.Get() : nullptr) };
+		// Bottled PostDeferred: PS t30 reflections cube (or env when reflections are off), t31 env cube; the fallback cube
+		// until the first publish (review FX-2: DYNAMIC_CUBEMAPS is compiled in, so null read black)
+		const bool                refl = activeReflections && valid[1];
+		ID3D11ShaderResourceView* envView = valid[0] ? env.srv.Get() : Fallback();
+		ID3D11ShaderResourceView* views[2]{ failed ? nullptr : (refl ? envReflections.srv.Get() : envView), failed ? nullptr : envView };
 		D3D::context->PSSetShaderResources(30, 2, views);
 	}
 
-	ID3D11ShaderResourceView* EnvSRV() const { return enabled && !failed && valid[0] ? env.srv.Get() : nullptr; }
-	ID3D11ShaderResourceView* EnvReflectionsSRV() const { return enabled && !failed && valid[1] ? envReflections.srv.Get() : nullptr; }
+	ID3D11ShaderResourceView* EnvSRV() const
+	{
+		if (!enabled || failed)
+			return nullptr;
+		return valid[0] ? env.srv.Get() : Fallback();
+	}
+
+	// composite t7: env until the reflections cycle has published, as the PS path does (review FX-2)
+	ID3D11ShaderResourceView* EnvReflectionsSRV() const
+	{
+		if (!enabled || failed)
+			return nullptr;
+		return valid[1] ? envReflections.srv.Get() : EnvSRV();
+	}
+
+	// before the first publish: Bottled's default cube, loaded with the resources (null only before the engine cube exists).
+	// shortcut: a flat grey cube, so absolute-value reads (interior water mip 0, particle refraction) show a grey sheen
+	// until the first publish; the roughness mips clamp to its 6
+	ID3D11ShaderResourceView* Fallback() const { return defaultCubemap.Get(); }
 
 private:
 	void SetStatus(const char* a_status)

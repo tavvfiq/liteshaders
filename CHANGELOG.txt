@@ -1,6 +1,22 @@
 LiteShaders changelog
 =====================
 
+0.30.9 (2026-12-05) - Review round D: Dynamic Cubemaps start-up, ER fog transitions (confirmed in game by the user, 2026-12-05)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.8. Findings: docs/REVIEW-2026-12-05-features.md.
+  Fresh review (opus): 0 Critical, 1 Important (fixed), 5 Minor (2 fixed, 3 deferred).
+  - FX-2 Dynamic Cubemaps: from world load to the first cube publish (0.5 s warm cache, seconds cold) ambient
+    specular and interior water reflections read a null cube (black). They now read Bottled's default cube (made
+    while the compute shaders compile); the deferred composite's reflections slot falls back to env as the forward
+    path does. The cubes stay valid for the session after that (hot reload / Linear Lighting keep them).
+  - ER-6 ER Volumetric Fog: the vanilla-fog switch (b13) is decided and uploaded in the frame the fog runs; it was
+    copied from the previous frame (one unfogged frame when the fog stops: world map, shader rebuild; one double-
+    fogged frame when it starts). ER Atmosphere stands down only in frames the fog ran.
+  - The render order this needs (ISSAOComposite after the fog call site) is checked at run time and logged once:
+    "[ERVolumetricFog] ISSAOComposite draws after the fog call site" (expected), or a warning, after which the
+    composite gets the previous frame's decision as before.
+  - tools/test_batch_d.py (3 tests).
+  Install: copy releases/0.30.9/LiteShaders over the previous install. Shader change: none.
+
 0.30.8 (2026-12-05) - Review batch C (confirmed in game by the user, 2026-12-05)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.7. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 1 Important (fixed), 7 Minor (3 fixed, 4 deferred).
