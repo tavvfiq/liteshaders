@@ -63,8 +63,34 @@ namespace
 	std::atomic<long long> g_newestStamp{ 0 };       // copy read by workers for cache keys
 	std::chrono::steady_clock::time_point g_lastPoll{};
 
-	// disk cache: Data\ShaderCache\LiteShaders\<hash>.bin, keyed by everything that affects the output.
-	// The tree stamp (newest .hlsl/.hlsli mtime) invalidates the whole cache when any source changes.
+	// disk cache: Data\ShaderCache\LiteShaders\<tree stamp>\<hash>.bin, keyed by everything that affects the output.
+	// The tree stamp (newest .hlsl/.hlsli mtime) invalidates the whole cache when any source changes; one folder per
+	// stamp so Start can delete the older generations (review CORE-1: the flat folder grew without bound, 418 MB seen).
+	std::filesystem::path CacheRoot() { return std::filesystem::path("Data") / "ShaderCache" / "LiteShaders"; }
+	std::filesystem::path CacheDir() { return CacheRoot() / std::format("{:016X}", static_cast<std::uint64_t>(g_newestStamp.load())); }
+
+	// everything in the cache root but the current generation folder: older generations and pre-0.30.5 loose .bin
+	// files. Listed first, deleted after, on a detached thread (thousands of files through MO2's VFS take a while;
+	// a folder a later hot reload creates is not in the list).
+	void PruneCache()
+	{
+		std::thread([keep = CacheDir().filename()] {
+			std::error_code                    ec;
+			std::vector<std::filesystem::path> stale;
+			for (const auto& e : std::filesystem::directory_iterator(CacheRoot(), ec))
+				if (e.path().filename() != keep)
+					stale.push_back(e.path());
+			std::uintmax_t removed = 0;
+			for (const auto& p : stale) {
+				const auto n = std::filesystem::remove_all(p, ec);
+				if (n != static_cast<std::uintmax_t>(-1))
+					removed += n;
+			}
+			if (!stale.empty())
+				logger::info("shader cache: removed {} files / folders of older generations (kept {})", removed, keep.string());
+		}).detach();
+	}
+
 	std::filesystem::path CachePath(const ShaderCompiler::Request& a_request)
 	{
 		std::string key = std::format("{}|{}|{}|{}|{}|", a_request.file.generic_string(), a_request.entry, a_request.target,
@@ -72,7 +98,7 @@ namespace
 		for (const auto& [n, v] : a_request.defines)
 			key += n + "=" + v + ";";
 		const auto hash = std::hash<std::string>{}(key);
-		return std::filesystem::path("Data") / "ShaderCache" / "LiteShaders" / std::format("{:016X}.bin", hash);
+		return CacheDir() / std::format("{:016X}.bin", hash);
 	}
 
 	ComPtr<ID3DBlob> LoadCached(const std::filesystem::path& a_path)
@@ -227,6 +253,7 @@ namespace ShaderCompiler
 		std::size_t treeHash = 0;
 		g_newest = ScanNewest(&treeHash);
 		g_newestStamp = static_cast<long long>(treeHash);
+		PruneCache();  // after the stamp: keeps this generation's folder
 		g_backgroundCap = std::max(1u, count / 2);
 		logger::info("shader compiler: {} worker threads ({} for background precompile)", count, g_backgroundCap);
 	}

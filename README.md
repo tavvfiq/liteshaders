@@ -53,7 +53,8 @@ Shader tooling:
 ## Files at runtime
 - Log: `Documents\My Games\Skyrim Special Edition\SKSE\LiteShaders.log` (menu "Debug log" for verbose).
 - Settings: `Data\SKSE\Plugins\LiteShaders\Settings.json` (menu "Save settings").
-- Shader cache: `Data\ShaderCache\LiteShaders\*.bin` (safe to delete; invalidated automatically when HLSL changes).
+- Shader cache: `Data\ShaderCache\LiteShaders\<generation>\*.bin` (safe to delete; a new generation folder when HLSL
+  changes, older generations deleted at the next game start).
 
 ## Layout
 ```
