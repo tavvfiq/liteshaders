@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.30.7 (CURRENT.txt). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.30.8 (CURRENT.txt). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -32,6 +32,10 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
+- 0.30.8 in game (untested): exterior day / night with sun and moons (no sun-disc or moon change; LLF contact
+  shadows / hair shadows after the sky look right); toggle Terrain Blending off and on (land fade comes back, log
+  "bEnableLandFade restored"); several define-changing toggles in a row (no growth, no crash); HiZ occlusion with
+  Reverse-Z (no vanishing objects). Then: FX-2 + ER-6 round, LIGHT-1 last.
 - 0.30.7 confirmed in game (user, 2026-12-05); was: log line "[ImageSpace] ISWaterBlend...: replica pixel shader active"; shorelines / moving
   water while turning (no dark fringes, no ghost trails); 1st / 3rd person toggle and kill cams (no TAA ghost frame).
 0. 0.30.5 review fixes (untested in game): Terrain Blending prepass draws halved, Settings.json type-safe load, ER

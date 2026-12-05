@@ -1022,3 +1022,16 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - In game (user, 2026-12-05, 0.30.7): "the fixes works" — water while turning, 1st / 3rd person toggle, ER fog off / on
   look right. user-confirmed-runtime. (The Havok broadphase hang seen in the same session is unrelated:
   docs/HANG-2026-12-05-havok-broadphase.md.)
+
+## 0.30.8 (2026-12-05) - review batch C
+- tools/test_batch_c.py 0/9 -> 9/9 (CORE-4, CORE-7, LIGHT-4, LIGHT-5, FX-3, ER-12, TERR-6, FX-4, Reverse-Z abandon).
+- Fresh review (opus): Important I-1: the t17 restore ran at BeginTechnique while the sky's z-prepass DSV was still
+  bound (D3D nulls the SRV). Fixed RED -> GREEN: restore in SetDirtyStates before Reverse-Z's swap, retry when nulled.
+  Minors fixed (re-graded): land fade restore keyed on !Running() + on failure (M-1), bLandSpecular on failure (M-2),
+  Abandon clears g_latched (M-3). Deferred: M-4 "device not captured" exit skips Abandon (speculative); M-5 VL
+  retired compute objects can point at a released shader (pre-existing); M-6 g_pairPSObject raw pointer if
+  SetPixelShader ever runs without SetVertexShader (speculative); M-7 ERDetailMaps boundView now unused.
+- Checked by reading: kPOST_ZPREPASS_COPY is a Reverse-Z target (HiZ stays reversed), FrameBoundary runs for disabled
+  features (TERR-6 restore reachable), PrewarmStep (ReleaseRetired) runs at Present on the render thread.
+- Suite all green (batch_c 9/9, batch_a 10/10, review_fixes 7/7, 8 more files); xmake 0 warnings. No shader change
+  (compile_test not rerun). In game: untested.

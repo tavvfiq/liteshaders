@@ -1,6 +1,27 @@
 LiteShaders changelog
 =====================
 
+0.30.8 (2026-12-05) - Review batch C (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.7. Findings: docs/REVIEW-2026-12-05-features.md.
+  Fresh review (opus): 0 Critical, 1 Important (fixed), 7 Minor (3 fixed, 4 deferred).
+  - CORE-4: after a sun / moon pass the first non-sky draw gets the default scene depth back at PS t17 (VS t17 cleared);
+    kMAIN depth stayed bound for the rest of the frame. Restored at draw time (a bind D3D drops while that depth is
+    still the depth target is retried at the next draw).
+  - CORE-7 shader cache: retired PBR pixel-shader objects are freed (8 Presents unused, nothing else holding them);
+    every define-changing toggle used to add more for good.
+  - LIGHT-4 HiZ occlusion: reversed depth only for a Reverse-Z converted engine view, never decided by format.
+  - LIGHT-5 HiZ occlusion: per-thread geometry lists locked (cull threads vs the render thread's merge / clear).
+  - FX-3 Volumetric Lighting: hot reload no longer starts a second compile of a replica still compiling.
+  - ER-12 ER Detail Maps: checks what is bound at t23 / b8 before skipping the bind.
+  - TERR-6: bEnableLandFade comes back when Terrain Blending stops running (off, shader replacement / Lighting class
+    off, failed); bLandSpecular when legacy terrain parallax goes off or Extended Materials fails. Only values
+    LiteShaders changed are restored.
+  - FX-4 Sky Sync: inactive with no parent cell (main menu backdrop, loads).
+  - Reverse-Z: if startup stops after the depth targets were converted (failed swap-chain detour), Reverse-Z turns
+    itself off instead of staying half active.
+  - tools/test_batch_c.py (9 tests).
+  Install: copy releases/0.30.8/LiteShaders over the previous install. Shader change: none.
+
 0.30.7 (2026-12-05) - Review batch A + Bottled water blend replica (confirmed in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.6. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 3 Important (all on the water blend: fixed), 9 Minor (8 fixed, 1 deferred).
