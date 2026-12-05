@@ -1034,4 +1034,4 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Checked by reading: kPOST_ZPREPASS_COPY is a Reverse-Z target (HiZ stays reversed), FrameBoundary runs for disabled
   features (TERR-6 restore reachable), PrewarmStep (ReleaseRetired) runs at Present on the render thread.
 - Suite all green (batch_c 9/9, batch_a 10/10, review_fixes 7/7, 8 more files); xmake 0 warnings. No shader change
-  (compile_test not rerun). In game: untested.
+  (compile_test not rerun). In game: user-confirmed 2026-12-05 ("fixes works").

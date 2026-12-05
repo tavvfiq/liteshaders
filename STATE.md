@@ -32,7 +32,7 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
-- 0.30.8 in game (untested): exterior day / night with sun and moons (no sun-disc or moon change; LLF contact
+- 0.30.8 confirmed in game (user, 2026-12-05); was: exterior day / night with sun and moons (no sun-disc or moon change; LLF contact
   shadows / hair shadows after the sky look right); toggle Terrain Blending off and on (land fade comes back, log
   "bEnableLandFade restored"); several define-changing toggles in a row (no growth, no crash); HiZ occlusion with
   Reverse-Z (no vanishing objects). Then: FX-2 + ER-6 round, LIGHT-1 last.

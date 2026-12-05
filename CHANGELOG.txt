@@ -1,7 +1,7 @@
 LiteShaders changelog
 =====================
 
-0.30.8 (2026-12-05) - Review batch C (untested in game)
+0.30.8 (2026-12-05) - Review batch C (confirmed in game by the user, 2026-12-05)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.7. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 1 Important (fixed), 7 Minor (3 fixed, 4 deferred).
   - CORE-4: after a sun / moon pass the first non-sky draw gets the default scene depth back at PS t17 (VS t17 cleared);
