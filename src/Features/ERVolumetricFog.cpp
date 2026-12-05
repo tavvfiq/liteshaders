@@ -331,7 +331,9 @@ public:
 			probe.start = now;
 		}
 		++frame;
-		PushLite(enabled && !failed && lastFrame + 1 == frame);
+		// review ER-6: vanilla fog until this frame's run says otherwise (AfterOpaque decides and uploads before
+		// ISSAOComposite and the blended draws, the only readers); was predicted from the previous frame
+		PushLite(false);
 		// review ER-10: the volumes (~44 MB Medium, ~124 MB High) and the scene copy go when the fog is turned off, as
 		// ER AO / ER TAA drop theirs; EnsureResources makes them again (dims no longer matches) with a history reset
 		if ((!enabled || failed) && dims != std::array<UINT, 3>{}) {
@@ -347,7 +349,8 @@ public:
 
 	void FailedFrameBoundary() override { ERFogVolumes::Release(); }  // billboards hidden by volumes come back
 
-	bool Running() const { return enabled && !failed && lastFrame != ~0u && frame - lastFrame <= 1; }
+	// ran this frame (ER Atmosphere's post pass, later in the same frame); review ER-6: was "ran this or last frame"
+	bool Running() const { return enabled && !failed && lastFrame == frame; }
 
 	void DrawOverlayStats() override
 	{
@@ -365,8 +368,12 @@ public:
 		calledFrame = frame;
 		try {
 			Run();
+			if (lastFrame != frame)
+				PushLite(false);  // idled (map, rebuild, no target): the vanilla fog stays this frame
+			SharedData::FlushLite();  // review ER-6: ISSAOComposite and the blended draws later this frame see the decision
 		} catch (const std::exception& e) {
 			PushLite(false);  // the vanilla fog must come back at once (FrameBoundary stops for a failed feature)
+			SharedData::FlushLite();
 			Fail(std::string("fog pass failed: ") + e.what());
 		}
 	}
@@ -526,7 +533,7 @@ private:
 		usedNear = s.nearDistance;
 		usedFar = s.farDistance;
 		resetHistory = false;
-		PushLite(true);  // views for this frame's blended geometry (b13 values reach the GPU with the next frame)
+		PushLite(true);  // views + ERFogVanilla for this frame's ISSAOComposite and blended geometry (AfterOpaque uploads)
 		SetStatus(shadowsOn ? "running (sun shadows on)" : (s.shadows ? "running (no sun cascades this frame: unshadowed)" : "running"));
 	}
 
