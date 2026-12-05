@@ -40,6 +40,8 @@
 // LS_DEFERRED_LIGHTS variant adds its specular (t28), and the debug views are painted after the composite.
 #include "Deferred.h"
 
+#include "ImageSpaceShaders.h"
+
 #include "D3D.h"
 #include "Feature.h"
 #include "Hook.h"
@@ -623,6 +625,49 @@ namespace Deferred
 	bool Enabled() { return Self().Usable(); }
 	bool InPass() { return Self().InPass(); }
 
+	bool WaterHistoryOurs()
+	{
+		for (auto slot : { RTS::kWATER_1, RTS::kWATER_2 }) {  // both: the second creation can fail after the first worked
+			auto* tex = d3d_cast<ID3D11Texture2D>(RendererTargets()[slot].texture);
+			if (!tex)
+				return false;
+			D3D11_TEXTURE2D_DESC d{};
+			tex->GetDesc(&d);
+			if (d.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)
+				return false;
+		}
+		return true;
+	}
+
+	namespace
+	{
+		struct ISWaterBlend_Render
+		{
+			static void thunk(void* a_shader, RE::BSTriShape* a_shape, RE::ImageSpaceEffectParam* a_param)
+			{
+				// Bottled: "Clear stale coverage left by discarded non-water pixels" (render target 1 = the history written)
+				// only the water history slots (Bottled trusts render target 1 blindly; a wrong slot would wipe a live
+				// target), and only while the replica draws: the vanilla shader's history layout is unknown
+				const auto target = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().renderTargets[1];
+				if ((target == RTS::kWATER_1 || target == RTS::kWATER_2) && ImageSpaceShaders::ReplicaActive("ISWaterBlend")) {
+					if (auto* rtv = d3d_cast<ID3D11RenderTargetView>(RendererTargets()[target].RTV)) {
+						constexpr float kZero[4]{};
+						D3D::context->ClearRenderTargetView(rtv, kZero);
+					}
+				}
+				func(a_shader, a_shape, a_param);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	void InstallWaterBlendHook()
+	{
+		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_BSImagespaceShaderISWaterBlend[3] };
+		ISWaterBlend_Render::func = vtbl.write_vfunc(0x1, ISWaterBlend_Render::thunk);
+		logger::info("[Deferred] vfunc BSImagespaceShaderISWaterBlend Render hooked (water history clear)");
+	}
+
 	void EnsureWaterTargets()
 	{
 		static std::uint32_t madeW = 0, madeH = 0;
@@ -677,6 +722,8 @@ namespace Deferred
 			data.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(tex);
 			data.SRV = reinterpret_cast<REX::W32::ID3D11ShaderResourceView*>(srv);
 			data.RTV = reinterpret_cast<REX::W32::ID3D11RenderTargetView*>(rtv);
+			constexpr float kZero[4]{};
+			D3D::context->ClearRenderTargetView(rtv, kZero);  // review FX-5: a new texture's contents are undefined
 			logger::info("[Deferred] water history target {} made RGBA16F {}x{} (Bottled water coverage alpha)", static_cast<int>(slot), desc.Width, desc.Height);
 		}
 		madeW = mainDesc.Width;

@@ -224,8 +224,32 @@ public:
 		s.lutFile = a_j.value("lutFile", s.lutFile);
 		s.lutStrength = a_j.value("lutStrength", s.lutStrength);
 		s.lutByScene = a_j.value("lutByScene", s.lutByScene);
+		resetAdapt = true;
+	}
 
-		// a hand-edited file must not produce div-by-zero gammas or out-of-range indices
+	// a hand-edited file or a Ctrl+click typed menu value must not produce div-by-zero gammas, pow(0, -x) = inf -> NaN
+	// through bloom / exposure, or out-of-range indices (review ER-9). Feature::LoadAll and DebugQuery call it after
+	// LoadSettings, DrawSettings after every frame of edits.
+	void Sanitize() override
+	{
+		auto&          s = settings;
+		const Settings d{};
+		// a typed "nan" / "inf" passes std::clamp unchanged: back to the default first
+		const auto finite = [](float& a_v, float a_default) {
+			if (!std::isfinite(a_v))
+				a_v = a_default;
+		};
+		for (auto m : { &Settings::sourceGamma, &Settings::exposureComp, &Settings::minLum, &Settings::maxLum, &Settings::speedUp,
+				 &Settings::speedDown, &Settings::centerWeight, &Settings::autoStrength, &Settings::maxBoostEV, &Settings::maxCutEV,
+				 &Settings::bloomThreshold, &Settings::bloomKnee, &Settings::bloomIntensity, &Settings::bloomRadius, &Settings::saturation,
+				 &Settings::vignetteStrength, &Settings::vignetteScaleX, &Settings::vignetteScaleY, &Settings::vignetteFalloff,
+				 &Settings::vignetteBias, &Settings::displayGamma, &Settings::lutStrength })
+			finite(s.*m, d.*m);
+		for (auto m : { &Settings::bloomTint, &Settings::tint, &Settings::offset })
+			for (std::size_t i = 0; i < 3; ++i)
+				finite((s.*m)[i], (d.*m)[i]);
+		s.exposureComp = std::clamp(s.exposureComp, -16.0f, 16.0f);  // exp2(200) = inf -> NaN in the filmic curve
+		s.bloomThreshold = std::max(s.bloomThreshold, 0.0f);
 		s.sourceGamma = std::clamp(s.sourceGamma, 0.5f, 4.0f);
 		s.displayGamma = std::clamp(s.displayGamma, 0.5f, 4.0f);
 		s.bloomLevels = std::clamp(s.bloomLevels, 1, kMaxBloomLevels);
@@ -235,7 +259,9 @@ public:
 		s.autoStrength = std::clamp(s.autoStrength, 0.0f, 1.0f);
 		s.maxBoostEV = std::clamp(s.maxBoostEV, 0.0f, 6.0f);
 		s.maxCutEV = std::clamp(s.maxCutEV, 0.0f, 8.0f);
-		resetAdapt = true;
+		s.speedUp = std::max(s.speedUp, 0.01f);
+		s.speedDown = std::max(s.speedDown, 0.01f);
+		s.bloomRadius = std::max(s.bloomRadius, 0.01f);
 	}
 
 	void SaveSettings(nlohmann::json& a_j) const override
@@ -361,6 +387,7 @@ public:
 			else
 				ImGui::TextUnformatted("Adapted luminance: waiting for GPU readback...");
 		}
+		Sanitize();  // Ctrl+click typing bypasses the slider ranges
 	}
 
 	// ---- GPU lifetime: shaders recompiled on every call (hot reload), persistent 1x1 targets once ----

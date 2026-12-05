@@ -39,4 +39,12 @@ namespace Deferred
 	// for its water shaders ("alpha stores premultiplied coverage for ISWaterBlend"); vanilla R10G10B10A2 keeps 2 alpha
 	// bits, so water coverage leaks over geometry. Remade when kMAIN changes size.
 	void EnsureWaterTargets();
+
+	// true while kWATER_1 / kWATER_2 are our RGBA16F history (premultiplied coverage in alpha): the ISWaterBlend replica
+	// (ImageSpaceShaders) and the history clear below run only then
+	bool WaterHistoryOurs();
+
+	// review FX-1(a), Bottled WaterBlendHistory (Hooks.cpp:365-385): BSImagespaceShaderISWaterBlend Render (vtable 3,
+	// slot 1) clears the history target first; the replica discards non-water pixels, which would keep stale coverage
+	void InstallWaterBlendHook();
 }

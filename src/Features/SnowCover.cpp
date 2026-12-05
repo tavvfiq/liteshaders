@@ -425,9 +425,11 @@ public:
 	// Hooks.cpp BSLightingShader::SetupGeometry (Bottled Hooks::BSLightingShader_SetupGeometry + BSLightingShader_Setup)
 	void Bind(RE::BSRenderPass* a_pass)
 	{
-		if (!enabled || failed || !world.EnableSnowCover || !a_pass || !a_pass->geometry)
+		auto& extra = SharedData::permutation.ExtraShaderDescriptor;
+		if (!enabled || failed || !world.EnableSnowCover || !a_pass || !a_pass->geometry) {
+			extra &= ~(kNoSnow | kNoFoliageTint | kSnowRooftop | kSnowLODTree);  // review TERR-9: no stale bits from the last draw
 			return;
-		auto&       extra = SharedData::permutation.ExtraShaderDescriptor;
+		}
 		auto*       userData = a_pass->geometry->GetUserData();
 		const char* name = a_pass->geometry->name.c_str();
 		// hash once per pass; c_str() can be null
