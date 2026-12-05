@@ -110,14 +110,32 @@ public:
 			if (auto* ini = RE::INISettingCollection::GetSingleton())
 				if (auto* setting = ini->GetSetting("bEnableLandFade:Display"); setting && setting->data.b) {
 					setting->data.b = false;
+					landFadeChanged = true;
 					logger::info("[TerrainBlending] bEnableLandFade turned off");
 				}
 		}
+		if (!running)
+			RestoreLandFade();
 		lastTerrainPasses = std::exchange(terrainPassCount, 0u);
+	}
+
+	// review TERR-6: blending is not running (switch, shader replacement, Lighting class, SSGI, failure): give the engine its
+	// land fade back, only if we took it. Running() depends on settings and failure flags only, so this does not flip-flop.
+	void RestoreLandFade()
+	{
+		landFadeOff = false;
+		if (!std::exchange(landFadeChanged, false))
+			return;
+		if (auto* ini = RE::INISettingCollection::GetSingleton())
+			if (auto* setting = ini->GetSetting("bEnableLandFade:Display")) {
+				setting->data.b = true;
+				logger::info("[TerrainBlending] bEnableLandFade restored");
+			}
 	}
 
 	void FailedFrameBoundary() override
 	{
+		RestoreLandFade();
 		RestoreSRVs();
 		const std::uint32_t data[4]{};
 		SharedData::SetFeatureData(kTerrainBlendingOffset, data, sizeof(data));
@@ -419,6 +437,7 @@ private:
 
 	bool          hooked = false;
 	bool          landFadeOff = false;
+	bool landFadeChanged = false;  // we turned bEnableLandFade off (restore on disable)
 	bool          renderDepth = false;
 	bool          renderTerrainDepth = false;
 	bool          renderAltTerrain = false;

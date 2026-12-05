@@ -1247,6 +1247,22 @@ namespace ReverseZ
 		return std::format("depth {} {}{}", static_cast<int>(kTargets[t]), mirror ? "mirror" : "native", g_targets[t].dirty ? " (dirty)" : "");
 	}
 
+	bool IsReversedView(ID3D11ShaderResourceView* a_view)
+	{
+		bool mirror = false;
+		return g_active && a_view && TargetOfSRV(a_view, mirror) >= 0 && !mirror;
+	}
+
+	void Abandon(std::string_view a_reason)
+	{
+		if (!g_active)
+			return;
+		g_active = false;  // every reversal path checks it: standard projection, depth tests and clears on the float targets
+		g_latched = false;  // a later BSShaderRenderTargets::Create must not convert again (review M-3)
+		g_status = std::format("inactive: {}", a_reason);
+		logger::error("[ReverseZ] {}", g_status);
+	}
+
 	ID3D11ShaderResourceView* ForwardDepth(ID3D11ShaderResourceView* a_engineDepth)
 	{
 		if (!g_active || !a_engineDepth)

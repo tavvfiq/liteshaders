@@ -328,6 +328,9 @@ namespace SharedData
 			logger::info("shared data: b4 {} B, b5 {} B, b6 {} B, b13 {} B", sizeof(PermutationCB), sizeof(SharedDataCB), 4096 * 16, kLiteCBSize);
 	}
 
+	ID3D11ShaderResourceView* DefaultSceneDepth();
+	bool g_sunDepthBound = false;  // review CORE-4: set by BindSunGlareVS, cleared by EndSunGlareDepth / Bind (render thread)
+
 	void Bind()
 	{
 		if (!g_sharedCB)
@@ -338,11 +341,9 @@ namespace SharedData
 		ID3D11Buffer* lite = g_liteCB.Get();
 		D3D::context->VSSetConstantBuffers(13, 1, &lite);
 		D3D::context->PSSetConstantBuffers(13, 1, &lite);
-		auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-		auto* depth = d3d_cast<ID3D11ShaderResourceView>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
-		if (auto* blended = TerrainBlending::SceneDepth16())  // Terrain Blending: unorm blended depth, as the replica declares t17
-			depth = blended;
+		auto* depth = DefaultSceneDepth();
 		D3D::context->PSSetShaderResources(17, 1, &depth);
+		g_sunDepthBound = false;  // the default is back (ResetState / first draw)
 		D3D::context->PSSetShaderResources(kSSGISlot, static_cast<UINT>(g_ssgiViews.size()), g_ssgiViews.data());
 		D3D::context->PSSetShaderResources(kERAOSlot, 1, &g_eraoView);
 		D3D::context->PSSetShaderResources(kERGISlot, static_cast<UINT>(g_ergiViews.size()), g_ergiViews.data());
@@ -578,6 +579,31 @@ namespace SharedData
 		g_frameMapped = nullptr;
 	}
 
+	ID3D11ShaderResourceView* DefaultSceneDepth()
+	{
+		auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+		auto* depth = d3d_cast<ID3D11ShaderResourceView>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
+		if (auto* blended = TerrainBlending::SceneDepth16())  // Terrain Blending: unorm blended depth, as the replica declares t17
+			depth = blended;
+		return depth;
+	}
+
+	void EndSunGlareDepth()
+	{
+		if (!g_sunDepthBound)
+			return;
+		ID3D11ShaderResourceView* none = nullptr;
+		D3D::context->VSSetShaderResources(17, 1, &none);
+		auto* depth = DefaultSceneDepth();
+		D3D::context->PSSetShaderResources(17, 1, &depth);
+		// D3D nulls the bind while that depth is still the writable DSV (review I-1): retry at the next non-sky draw
+		ID3D11ShaderResourceView* held = nullptr;
+		D3D::context->PSGetShaderResources(17, 1, &held);
+		if (held)
+			held->Release();
+		g_sunDepthBound = depth && held != depth;
+	}
+
 	void BindSunGlareVS()
 	{
 		if (!g_sharedCB)
@@ -589,6 +615,7 @@ namespace SharedData
 		auto* depth = d3d_cast<ID3D11ShaderResourceView>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
 		D3D::context->VSSetShaderResources(17, 1, &depth);
 		D3D::context->PSSetShaderResources(17, 1, &depth);  // sun-disc / moon depth reject (ExtraFlags IsSun/IsMoon)
+		g_sunDepthBound = true;  // the first non-sky technique puts the default back (EndSunGlareDepth)
 	}
 
 	bool GameTAA() { return g_gameTAA; }

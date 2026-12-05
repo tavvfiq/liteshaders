@@ -30,6 +30,12 @@ namespace ReverseZ
 	std::string DrawState(bool& a_firstPersonRange);
 	// DebugQuery: "depth <engine index> native|mirror" when a_view is a converted depth target's view, else empty
 	std::string DescribeSRV(ID3D11ShaderResourceView* a_view);
+	// true when a_view is a converted engine depth target's own (reversed) view while Reverse-Z is active; false for
+	// mirrors, unknown views and when inactive (review LIGHT-4: identity, never the format)
+	bool IsReversedView(ID3D11ShaderResourceView* a_view);
+	// init stopped after the depth targets were converted (Hooks CORE-2 bail): no per-draw fix-up will run, so step back
+	// to the standard convention on the float targets
+	void Abandon(std::string_view a_reason);
 
 	// LiteShaders' own passes: forward-convention view of an engine depth SRV (the SRV itself when inactive or unknown)
 	ID3D11ShaderResourceView* ForwardDepth(ID3D11ShaderResourceView* a_engineDepth);

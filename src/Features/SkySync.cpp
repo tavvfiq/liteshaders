@@ -336,8 +336,9 @@ private:
 			const char* id = currentWorldspace ? currentWorldspace->GetFormEditorID() : nullptr;
 			worldspaceDisabled = id && std::ranges::any_of(s.disabledWorldspaces, [id](const std::string& w) { return !_stricmp(w.c_str(), id); });
 		}
-		// exteriors unless listed; interiors only with the sunlight-shadows flag
-		if (worldspaceDisabled || (cell && cell->IsInteriorCell() && !(static_cast<std::uint16_t>(cell->cellFlags.underlying()) & kSunlightShadowsCellFlag))) {
+		// exteriors unless listed; interiors only with the sunlight-shadows flag; no parent cell (main menu backdrop, the
+		// window during a load) is inactive too (review FX-4: it steered the light while the status said idle)
+		if (!cell || worldspaceDisabled || (cell->IsInteriorCell() && !(static_cast<std::uint16_t>(cell->cellFlags.underlying()) & kSunlightShadowsCellFlag))) {
 			immediateReady = false;
 			return;
 		}

@@ -189,6 +189,7 @@ namespace
 			// per-frame state. Stay inactive like a failed device capture (the hooks that did install see g_ready false).
 			if (!present || !resize) {
 				logger::critical("swap chain hooks incomplete (Present {}, ResizeBuffers {}): LiteShaders inactive", present ? "ok" : "FAILED", resize ? "ok" : "FAILED");
+				ReverseZ::Abandon("swap chain hooks incomplete");  // targets already converted; BeforeDraw will not run
 				return;
 			}
 			const bool map = hook::detour_vfunc<14, Context_Map>(D3D::context);
@@ -459,6 +460,11 @@ namespace
 		static void thunk(bool a_isCompute)
 		{
 			func(a_isCompute);
+			// review CORE-4: a sun / moon pass left kMAIN depth at VS / PS t17; the first non-sky draw gets the default back.
+			// Here, not at BeginTechnique: the OM (the sky's z-prepass DSV) is applied by the call above, and D3D nulls an
+			// SRV of a bound DSV. Before Reverse-Z's per-draw swap, which picks the forward mirror for vanilla readers.
+			if (g_ready && !a_isCompute && g_currentShader && g_currentShader->shaderType.get() != RE::BSShader::Type::Sky)
+				SharedData::EndSunGlareDepth();  // no-op unless a sun / moon pass is pending
 			// Reverse-Z: non-replica draws/dispatches get forward depth + PerFrame (no-op when inactive)
 			if (g_ready) {
 				Prof::Scope prof(Prof::kReverseZDraw);

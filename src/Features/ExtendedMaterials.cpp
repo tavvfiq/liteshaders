@@ -139,16 +139,34 @@ public:
 				if (auto* setting = ini->GetSetting("bLandSpecular:Landscape"); setting && !setting->data.b) {
 					logger::info("[ExtendedMaterials] bLandSpecular false -> true for legacy terrain parallax");
 					setting->data.b = true;
+					landSpecularChanged = true;
 				}
 			}
 		}
-		if (!settings.EnableTerrain)
-			landSpecularSet = false;
+		if (!(enabled && settings.EnableTerrain))
+			RestoreLandSpecular();
+	}
+
+	// failed: FrameBoundary no longer runs, so the engine value comes back here
+	void FailedFrameBoundary() override { RestoreLandSpecular(); }
+
+	// review TERR-6: legacy terrain parallax off (or the feature failed): the engine's value comes back, only if we set it
+	void RestoreLandSpecular()
+	{
+		landSpecularSet = false;
+		if (!std::exchange(landSpecularChanged, false))
+			return;
+		if (auto* ini = RE::INISettingCollection::GetSingleton())
+			if (auto* setting = ini->GetSetting("bLandSpecular:Landscape")) {
+				setting->data.b = false;
+				logger::info("[ExtendedMaterials] bLandSpecular restored to false");
+			}
 	}
 
 private:
 	Settings settings;
 	bool     landSpecularSet = false;
+	bool landSpecularChanged = false;  // we turned bLandSpecular on (restore when off)
 };
 
 static Feature::Registrar<ExtendedMaterials> reg;

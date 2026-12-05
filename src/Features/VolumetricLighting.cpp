@@ -62,6 +62,7 @@ namespace
 		std::atomic<int>                                state{ 0 };  // 0 not requested, 1 compiling, 2 ready, 3 failed
 		ComPtr<ID3D11ComputeShader>                     cs;
 		std::unique_ptr<RE::BSGraphics::ComputeShader> object;      // what the engine dispatches instead of vanilla
+		std::uint32_t                                  generation = 0;  // ShaderCompiler generation it was compiled for (render thread)
 	};
 
 	struct VLData  // ISVolumetricLightingBlur*CS b1
@@ -254,11 +255,11 @@ public:
 		if (!hooked)
 			return;
 		lastRan = std::exchange(ran, {});
-		if (compileGeneration != ShaderCompiler::Generation()) {  // hot reload / Recompile all
-			compileGeneration = ShaderCompiler::Generation();
-			for (auto& r : replicas)
+		// hot reload / Recompile all: recompile replicas built for an older generation. Not one still compiling (state 1):
+		// a second compile would race it on r.cs (review FX-3); it is redone at the first boundary after it finishes.
+		for (auto& r : replicas)
+			if (r.state != 0 && r.state != 1 && r.generation != ShaderCompiler::Generation())
 				r.state = 0;
-		}
 		SyncLocation(enabled);
 		SetPatched(enabled && replicas[kRaymarch].state == 2);
 		godRay.exponent = std::exp2(std::lerp(kMinLobeLog2, kMaxLobeLog2, (Current().shaftDefinition + 1.0f) * 0.5f));
@@ -400,6 +401,7 @@ private:
 		auto& r = replicas[a_pass];
 		if (r.state == 0) {
 			r.state = 1;
+			r.generation = ShaderCompiler::Generation();
 			ShaderCompiler::Request req;
 			req.file = std::filesystem::path("Data") / "Shaders" / (std::string(kNames[a_pass]) + ".hlsl");
 			req.target = "cs_5_0";
@@ -458,7 +460,6 @@ private:
 	PatchSite                                                   skipCall, loopExit;
 	RE::BSVolumetricLightingRenderData                          engineData{}, written{};
 	GodRayData                                                  godRay{};
-	std::uint32_t                                               compileGeneration = 0;
 	const char*                                                 status = "waiting for the first frame";
 	bool                                                        hooked = false, patched = false, hasWritten = false, interior = false;
 	bool                                                        originalRead = false, originalEnable = true, appliedEnable = true;
