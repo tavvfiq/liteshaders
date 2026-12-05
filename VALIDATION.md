@@ -1004,3 +1004,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - User, in game on 0.30.6: grey watery layer, ER fog ridge flicker, terrain holes, cold-cache hang, world-map flicker,
   grey-green faces no longer seen. user-confirmed-runtime (observation, not a targeted repro of each; reopen with a
   capture if one comes back).
+
+## 0.30.7 (2026-12-05) - review batch A + ISWaterBlend replica
+- tools/test_batch_a.py 0/10 -> 10/10 (ER-7, ER-8, ER-9, ER-10, CORE-2, CORE-6, FX-7, TERR-9, FX-1a, FX-5).
+- Fresh review (opus): Important: history clear also ran under vanilla ISWaterBlend; clear target not whitelisted; no
+  compile-test case. Fixed RED -> GREEN (ReplicaActive gate, kWATER_1 / kWATER_2 only, compile_test ISWaterBlend.hlsl).
+  Minors fixed: ResizeBuffers !g_ready guard, Tonemap non-finite / exposure clamp, camera-state cut, both water slots
+  checked, fog released when failed, tests tightened. Deferred: Reverse-Z + failed swap-chain detour (vanilla readers
+  would see reversed depth; needs opt-in Reverse-Z plus a rare detour failure).
+- Suite all green (batch_a 10/10, review_fixes 7/7, 8 more files); compile_test 6003/6003 incl. ISWaterBlend (PSHADER, + ENABLE_LL); xmake 0 warnings.
+  In game: untested.

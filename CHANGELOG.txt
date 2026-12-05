@@ -1,6 +1,28 @@
 LiteShaders changelog
 =====================
 
+0.30.7 (2026-12-05) - Review batch A + Bottled water blend replica (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.6. Findings: docs/REVIEW-2026-12-05-features.md.
+  Fresh review (opus): 0 Critical, 3 Important (all on the water blend: fixed), 9 Minor (8 fixed, 1 deferred).
+  - ER-9 ER Tonemap: settings sanitized after every menu edit (typed gamma <= 0, nan / inf, exposure 200 gave white or
+    NaN frames); non-finite values go back to the default.
+  - ER-8 ER TAA: with a stale main-camera snapshot vanilla TAA resolves the frame (was: the raw jittered frame shipped).
+  - ER-7 ER TAA: history reset on camera cuts (eye moved > 128 units, turned > ~45 degrees, or camera state changed:
+    1st / 3rd person, kill / dialogue cams, teleports without a load screen).
+  - ER-10 ER fog: volumes and scene copy released while off or failed (44-124 MB).
+  - CORE-2: a failed Present / ResizeBuffers detour keeps LiteShaders inactive (both thunks pass straight through).
+  - CORE-6 shader cache: a damaged or short cache file is deleted and recompiled (DXBC magic + size check); a failed
+    write is never renamed into place.
+  - FX-7 HeatHaze: saved VS buffers restored and released on every exit (leak on compile failure).
+  - TERR-9 SnowCover: per-draw snow flags cleared on its early return.
+  - FX-1(a) + FX-5 water blend: Bottled's ISWaterBlend replica (verified-layout ImageSpace path) runs while the water
+    history targets are our RGBA16F ones, with Bottled's history clear before each ISWaterBlend render (only the
+    kWATER_1 / kWATER_2 slots, only while the replica draws); new water targets start cleared. Log:
+    "[ImageSpace] ISWaterBlend...: replica pixel shader active" (or "rejected": vanilla kept, clear off).
+  - tools/test_batch_a.py (10 tests); compile_test.py gains ISWaterBlend.hlsl.
+  Install: copy releases/0.30.7/LiteShaders over the previous install. Shader change: none to existing files (the
+  ISWaterBlend.hlsl replica was already shipped, now used).
+
 0.30.6 (2026-12-05) - Water effect on dry ground when the camera looks down (confirmed fixed in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.5.
   - Water tiles (b5 WaterData: caustics, shore wetness, snow / skylight water tests) now use the main camera eye
