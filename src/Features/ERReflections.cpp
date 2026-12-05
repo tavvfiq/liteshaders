@@ -208,20 +208,22 @@ private:
 		auto*       cube = reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].SRV);
 		const bool  probe = probeValid && cube;
 		const bool skipOwned = compositeFrame == frame;  // Trace ran this frame: the composite reflected those pixels
+		// deferred: the composite ran before this pass, the G-buffer roughness is this frame's (fades rough surfaces, 0.32.1)
+		auto* roughness = Deferred::Enabled() ? D3D::GetTarget(RE::RENDER_TARGETS::kRAWINDIRECT_DOWNSCALED).srv : nullptr;
 		cbuffer.Update(c, { { s.strength, s.maskStrength, s.allSurfaces, s.maxDistance }, { static_cast<float>(s.steps), s.thickness, probe ? 1.0f : 0.0f, 0.99999f },
-							  { skipOwned ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f } });
+							  { skipOwned ? 1.0f : 0.0f, roughness ? 1.0f : 0.0f, 0.0f, 0.0f } });
 
 		c->CopySubresourceRegion(sceneCopy.Get(), 0, 0, 0, 0, main.texture, 0, nullptr);
 		ID3D11Buffer* cb = cbuffer.Get();
 		c->PSSetConstantBuffers(0, 1, &cb);
 		ID3D11SamplerState* samplers[2] = { PostProcess::LinearClamp(), PostProcess::PointClamp() };
 		c->PSSetSamplers(0, 2, samplers);
-		ID3D11ShaderResourceView* srvs[5] = { sceneCopySrv.Get(), normals, probe ? cube : nullptr, skipOwned ? ownedReflectance : nullptr,
-			skipOwned ? ownedMasks2 : nullptr };
-		c->PSSetShaderResources(0, 5, srvs);
+		ID3D11ShaderResourceView* srvs[6] = { sceneCopySrv.Get(), normals, probe ? cube : nullptr, skipOwned ? ownedReflectance : nullptr,
+			skipOwned ? ownedMasks2 : nullptr, roughness };
+		c->PSSetShaderResources(0, 6, srvs);
 		PostProcess::DrawFullscreen(ps.Get(), main.rtv, desc.Width, desc.Height);
-		ID3D11ShaderResourceView* nullSrv[5]{};
-		c->PSSetShaderResources(0, 5, nullSrv);
+		ID3D11ShaderResourceView* nullSrv[6]{};
+		c->PSSetShaderResources(0, 6, nullSrv);
 		status = "running";
 	}
 

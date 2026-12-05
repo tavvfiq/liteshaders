@@ -5,7 +5,7 @@ CHANGELOG.txt; reasons in DECISIONS.md; build/tool evidence in VALIDATION.md. Th
 
 **Goal:** personal, simpler Community-Shaders-style framework (SKSE, CommonLibSSE-NG, xmake) + Elden Ring features.
 
-**Version:** 0.32.0 (CURRENT.txt). ER GI Volume phase 2 (ground colour from the screen, particles / effects read GI; off by default, untested in game) on top of 0.31.2. FG cap on shown frames + Output pace on top of 0.31.0 Terrain Shadows (see CHANGELOG). Review round E (LIGHT-1) on top of 0.30.9 (see CHANGELOG). Review round D (FX-2, ER-6) on top of 0.30.8 (see CHANGELOG). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
+**Version:** 0.32.1 (CURRENT.txt). ER Reflections no longer mirrors rough skin (in-game A/B found it; fix untested in game) on top of 0.32.0. ER GI Volume phase 2 (ground colour from the screen, particles / effects read GI; off by default, untested in game) on top of 0.31.2. FG cap on shown frames + Output pace on top of 0.31.0 Terrain Shadows (see CHANGELOG). Review round E (LIGHT-1) on top of 0.30.9 (see CHANGELOG). Review round D (FX-2, ER-6) on top of 0.30.8 (see CHANGELOG). Review batch C on top of 0.30.7 (see CHANGELOG). Review batch A + ISWaterBlend replica on top of 0.30.6 (see CHANGELOG). Water tiles from the main camera (downview water fix) on top of 0.30.5. Six review fixes on top of 0.30.4 (see CHANGELOG). NVIDIA Frame Generation (DLSS Phase 3: D3D12 proxy + Streamline DLSS-G, off by
 default, untested in game; branch dlss-phase3; 0.30.1 = whole-branch review fixes). Parent 0.29.1 (DLSS Phase 1: DLAA + Reflex, runs in game, user: "works
 fine"; motion-vector view confirmed). Parent 0.28.2 (ER GI Volume: runs in game since the path fix; one room-box
 mismatch warning; look / cost unchecked). 0.27.7 (CS contact shadows removed) and 0.27.5 (water history RGBA16F) are
@@ -32,6 +32,10 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
+- 0.32.1 skin fix (untested): restart, face close-up outdoors; the hard-edged grey patches on face / neck / chest
+  should be gone with ER Reflections on; wet stone / metal should still reflect.
+- 0.32.0 in game 2026-12-05 (interior, 35 LLF lights): ER GI point bounce +4% frame / +6.5% walls, warm and smooth,
+  GI-only view plausible, no grid; inject 0.12 ms GPU (overlay). Ground colour and particle cost still untested.
 - 0.32.0 ER GI phase 2 (untested; GI v1 look / cost also still unchecked): enable ER GI Volume; outdoors midday on
   grass, debug view "Sun only", toggle "Ground colour from the screen" (expect green vs grey bounce; gi query line
   "ground colour map: filling"); torch-lit inn with smoke / dust, GI on vs off; perf overlay "ER GI Volume", "ER GI

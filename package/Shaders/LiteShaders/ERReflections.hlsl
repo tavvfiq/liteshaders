@@ -20,6 +20,7 @@ Texture2D<float4> NormalMask : register(t1);
 TextureCube<float4> Probe : register(t2);
 Texture2D<float3> Reflectance : register(t3);  // G-buffer REFLECTANCE (material-aware mode only)
 Texture2D<float4> Masks2 : register(t4);       // G-buffer MASKS2 (.z > 0 = deferred-lit: the composite zeroes its reflectance)
+Texture2D<float3> GBufferNormalRoughness : register(t5);  // classic pass, deferred on (Params3.y): glossiness z
 Texture2D<float> DepthTex : register(t17);
 SamplerState LinearClamp : register(s0);
 SamplerState PointClamp : register(s1);
@@ -28,7 +29,7 @@ cbuffer ERReflectionsCB : register(b0)
 {
 	float4 Params;   // strength, mask strength, all-surface floor, max distance (units)
 	float4 Params2;  // steps, thickness (units), probe valid (0/1), sky depth threshold
-	float4 Params3;  // x 1 = skip pixels the composite reflected (material-aware mode), yzw unused
+	float4 Params3;  // x 1 = skip pixels the composite reflected (material-aware mode), y 1 = t5 G-buffer roughness bound, zw unused
 };
 
 // the composite's DYNAMIC_CUBEMAPS test (reflectance > 0, zeroed on deferred-lit pixels); RG16 MASKS2 reads z = 0
@@ -79,6 +80,10 @@ float4 main(PSIn i) : SV_Target
 
 	float4 nm = NormalMask.SampleLevel(PointClamp, i.uv, 0);
 	float  weight = saturate(nm.w * Params.y + Params.z);
+	// 0.32.1: rough surfaces keep no mirror image (TraceMain's fade). The vanilla SSR mask is the normal map's specular
+	// alpha, which skin carries too: without this, rough skin showed hard-edged wet-looking patches in any weather.
+	[branch] if (Params3.y > 0.5)
+		weight *= 1.0 - smoothstep(0.2, 0.5, 1.0 - GBufferNormalRoughness[uint2(i.pos.xy)].z);
 	[branch] if (weight <= 1e-3)
 		return scene;
 

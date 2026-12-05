@@ -1,6 +1,16 @@
 LiteShaders changelog
 =====================
 
+0.32.1 (2026-12-05) - ER Reflections: skin no longer looks wet; perf query lists feature GPU costs
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.0.
+  - Skin looked wet and shiny in any weather (user, in game). Cause, found by A/B in game: the ER Reflections classic
+    pass put a mirror reflection on every pixel with the vanilla SSR mask, which is the normal map's specular alpha;
+    skin normal maps carry it, so rough skin showed hard-edged patches of reflected sky / scene (strength 0 or Glossy
+    mask strength 0 removed them, repeatably). With Deferred on, that pass now fades by the G-buffer roughness like
+    the material-aware trace does (full below 0.2, none above 0.5). Deferred off: unchanged.
+  - Debug query `perf` also lists the overlay's per-feature rows (cpu / gpu ms), e.g. "ER GI Volume".
+  Install: copy releases/0.32.1/LiteShaders over the previous install (restart the game). Shader change: ERReflections.
+
 0.32.0 (2026-12-05) - ER GI Volume phase 2: real ground colour, particles and effects read GI (untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.2. Design: docs/ER_GI_VOLUME_DESIGN.md "Phase 2".
   - Sun ground bounce takes the colour of the ground the camera has seen (green near grass, white on snow) instead of

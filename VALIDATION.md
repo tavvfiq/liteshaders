@@ -1119,3 +1119,11 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   Important (perf, ruled keep): ApplyOmni = 24 Loads per particle / effect pixel (+24 with moving lights); lit Effect
   already pays the same pattern for Skylighting. Measure in game in dense smoke. Six minors deferred (CHANGELOG / STATE).
 - In game: untested.
+
+## 0.32.1 (2026-12-05) - ER Reflections roughness fade in the classic pass
+- In game (0.32.0, outdoors, face / chest close-up, query A/B on one held frame): ER Reflections strength 1 -> grey
+  hard-edged patches; 0 -> gone; 1 -> back; Glossy mask strength 0 -> gone. ERMaterials skinSpecIntensity 0 and
+  ERLightRig fillSpecular 0 did not remove them. So the classic pass (weight = SSR mask x mask strength) is the source.
+  G-buffer dumps at the "post" point were not usable (targets reused by then).
+- tools/test_er_reflections.py 0/2 -> 2/2. Suite 16 files green, xmake 0 warnings, compile_test --only ERReflections 2/2.
+- 0.32.0 in game (interior): GI on vs strength 0 on one held frame: mean luma +4.3% (walls +6.5%); inject 0.12 ms GPU.
