@@ -1,6 +1,16 @@
 LiteShaders changelog
 =====================
 
+0.32.6 (2026-12-06) - Grass: solid objects skip the ER grass root darkening (the actual pebble fix)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.5.
+  - 0.32.5 did not change the pebbles: it edited the CS GRASS_LIGHTING paths, but vanilla grass (technique 2) compiles
+    the LS_ER_GRASS_LIGHT path (GRASS_LIGHTING is defined for PBR grass only, ShaderDefines.cpp). That path darkens
+    blades toward the root (Root light 0.35 below Fade height 30) and scales the sun by 0.75; a pebble is all "root",
+    so it drew at ~26%. In game: ERMaterials grassRootLight 0.35 -> 1.0 turned the black pebbles light grey.
+  - Solid grass objects (ExtraFlags::GrassSolid from 0.32.5) now get no root occlusion, plain sun N.L and no
+    transmission; their baked vertex AO stays. Grass blades unchanged. Patch 96 regenerated.
+  Install: copy releases/0.32.6/LiteShaders over the previous install (restart the game). Shader change: RunGrass.
+
 0.32.5 (2026-12-06) - Grass: pebbles, stones and flat leaf piles lit as solid objects
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.4.
   - Grass-system pebbles drew dark (user, Enderal): RunGrass lights every grass object as a thin translucent blade

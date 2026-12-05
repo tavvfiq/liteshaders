@@ -1506,9 +1506,12 @@ PS_OUTPUT main(PS_INPUT input)
 #			if defined(LS_ER_GRASS_LIGHT)
 	// ER grass: the terrain-normal N.L scaled down (blades are not the ground) plus sun light transmitted through
 	// the blades toward a viewer looking into the sun, stronger toward the tips
-	const float erGrassRise = smoothstep(0.0, max(LiteParams::GrassLight.y, 1.0), input.LsBladeHeight);
+	// LiteShaders 0.32.6: solid grass objects (pebbles, stones, flat leaf piles; TruePBRGrass::IsSolidGrass) are not blades:
+	// no root occlusion (they are all "root", which drew them at ~26%), plain N.L, no transmission; baked vertex AO stays
+	const bool  erSolid = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;
+	const float erGrassRise = erSolid ? 1.0 : smoothstep(0.0, max(LiteParams::GrassLight.y, 1.0), input.LsBladeHeight);
 	const float erGrassBack = pow(saturate(dot(normalize(input.WorldPosition.xyz), DirLightDirection.xyz)), max(LiteParams::GrassLight2.y, 1.0));
-	float3 diffuseColor = dirLightColor * dirDetailedShadow * (input.DirLightAngle * LiteParams::GrassLight.w + erGrassBack * LiteParams::GrassLight2.x * erGrassRise);
+	float3 diffuseColor = dirLightColor * dirDetailedShadow * (erSolid ? input.DirLightAngle : input.DirLightAngle * LiteParams::GrassLight.w + erGrassBack * LiteParams::GrassLight2.x * erGrassRise);
 #			else
 	float3 diffuseColor = dirLightColor * dirDetailedShadow * input.DirLightAngle;
 #			endif

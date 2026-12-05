@@ -58,6 +58,18 @@ def test_shader_flag_and_both_paths():
     assert "const float grassOpacity = solid ? 1.0 :" in s and "const bool hasSubsurface = !solid &&" in s
 
 
+# 0.32.6: technique 2 grass (pebbles) compiles the LS_ER_GRASS_LIGHT path (GRASS_LIGHTING is PBR grass only,
+# ShaderDefines.cpp); in game grassRootLight 0.35 -> 1.0 lifted the pebbles from black. Solid objects: no root
+# occlusion (rise 1), plain N.L for the sun (no sun scale, no transmission); baked vertex AO stays.
+def test_er_grass_light_path_reads_solid():
+    s = read(SHADERS / "RunGrass.hlsl")
+    i = s.index("// ER grass: the terrain-normal N.L")
+    block = s[i:i + 1400]
+    assert "Permutation::ExtraFlags::GrassSolid" in block, "ER grass light path ignores GrassSolid"
+    assert "erSolid ? 1.0 : smoothstep(" in block, "solid objects still get root occlusion"
+    assert "erSolid ? input.DirLightAngle :" in block, "solid objects still get the blade sun scale / transmission"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

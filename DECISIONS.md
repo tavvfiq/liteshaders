@@ -451,3 +451,10 @@
     non-directional part (L0) of the volume, as ER lights particles from its GI volume; Effect scales it like its point
     lights (EffectLightingScale), Particle adds it as is (its ambient has no light multiplier). DistantTree is skipped:
     LOD trees sit mostly beyond the volume's 2048-unit half extent, where it fades to 0.
+
+## 89. Solid grass objects (2026-12-06, 0.32.5 / 0.32.6)
+Grass-system meshes resting on the ground (model bound centre z < 0.12 x radius: rocks, flat leaf piles) get
+ExtraFlags::GrassSolid and skip blade lighting (ER grass root occlusion, sun scale, transmission; CS SSS / canopy in the
+PBR path). Chosen by the user over global grass sliders. Cut-off from the in-game `grass` query (rocks <= 0.05, leaf
+piles <= 0.10, grass >= 0.21). Risk: a grass mesh authored with its origin at mid-height could be misread as solid.
+Lesson: check which shader path a technique compiles (ShaderDefines.cpp) before editing; 0.32.5 edited dead code.

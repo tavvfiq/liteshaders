@@ -1147,3 +1147,11 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   grass 0.21-0.71. Cut-off 0.12.
 - tools/test_grass_solid.py 1/3 -> 3/3. Suite 18 files green. compile_test --only RunGrass 1208/1208. xmake 0 warnings.
 - 0.32.3 terrain fix: user back in game on 0.32.4, no dark cell reported (not specifically re-tested).
+
+## 0.32.6 (2026-12-06) - ER grass light path for solid objects
+- In game (0.32.5, noon): pebbles still black. Ruled out by live A/B: ER contact shadows / AO strength (noise),
+  ER Light Rig fills (2%), ERGIVolume strength 0 (none); Skylighting minDiffuseVisibility 1.0 partial (black share
+  12% -> 8%). ERMaterials grassRootLight 0.35 -> 1.0: path pebbles black -> light grey (camera moved between shots,
+  judged visually). G-buffer: pebble albedo 0.098 vs ground 0.073 (texture not dark).
+- Root cause of 0.32.5 miss: GRASS_LIGHTING only for technique 9; technique 2 = `#else` path (RunGrass.hlsl ~1414).
+- tools/test_grass_solid.py 3/4 -> 4/4. Suite green. compile_test --only RunGrass 1208/1208. xmake 0 warnings.
