@@ -94,7 +94,7 @@ namespace
 	{
 		static HRESULT WINAPI thunk(IDXGISwapChain* a_this, UINT a_sync, UINT a_flags)
 		{
-			if (a_this != D3D::swapChain)
+			if (a_this != D3D::swapChain || !g_ready)  // !g_ready: init stopped (CORE-2), nothing below is set up
 				return func(a_this, a_sync, a_flags);
 			// between frames: no SetupGeometry is executing, so the code bytes can be swapped safely
 			SyncRenderSpacePatch(g_shaderHooks && ShaderCache::Enabled(RE::BSShader::Type::Lighting));
@@ -184,6 +184,13 @@ namespace
 			const bool present = hook::detour_vfunc<8, SwapChain_Present>(D3D::swapChain);
 			const bool resize = hook::detour_vfunc<13, SwapChain_ResizeBuffers>(D3D::swapChain);
 			logger::info("swap chain hooks: Present {} ResizeBuffers {}", present ? "ok" : "FAILED", resize ? "ok" : "FAILED");
+			// review CORE-2: every per-frame step (frame counter, feature boundaries, render-space patch sync, menu) runs from
+			// Present, and ResizeBuffers keeps the targets in step; without either, shader replacement would run on dead
+			// per-frame state. Stay inactive like a failed device capture (the hooks that did install see g_ready false).
+			if (!present || !resize) {
+				logger::critical("swap chain hooks incomplete (Present {}, ResizeBuffers {}): LiteShaders inactive", present ? "ok" : "FAILED", resize ? "ok" : "FAILED");
+				return;
+			}
 			const bool map = hook::detour_vfunc<14, Context_Map>(D3D::context);
 			const bool unmap = hook::detour_vfunc<15, Context_Unmap>(D3D::context);
 			logger::info("context hooks: Map {} Unmap {}", map ? "ok" : "FAILED", unmap ? "ok" : "FAILED");
@@ -746,6 +753,7 @@ namespace Hooks
 				// after the Lighting SetupGeometry hook above, so Linear Lighting's wrapper chains in front of it
 				LinearLighting::InstallHooks();
 				ReverseZ::Install(true);  // boot-latched; converts the depth targets when the renderer creates them
+				Deferred::InstallWaterBlendHook();  // FX-1(a): history clear for the ISWaterBlend replica
 			} else {
 				logger::error("shader replacement disabled: a required detour failed");
 				Config::Get().replaceShaders = false;
