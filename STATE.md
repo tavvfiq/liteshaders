@@ -37,11 +37,10 @@ findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-fea
 - 0.31.1 FG Output pace (untested): set Half refresh, fg query shows "real-frame cap 27778 us" on 144 Hz 2x; PresentMon
   capture (scratchpad presentmon\PresentMon-2.6.1-x64.exe, elevated, --process_name SkyrimSE.exe --timed 30) should show
   ~all display intervals at 13.9 ms. Baseline (Full refresh): 1/2/3-refresh mix 24/66/9 %.
-- 0.31.0 Terrain Shadows in game (untested): needs heightmaps in the active profile. The user's 14 xLODGen-style maps are
-  in the MO2 mod "Bottled Shaders V2" (disabled in The Last Prophet); 5 more in "PenguLOD Terrain" (disabled). Enable
-  one that holds them (or copy only textures\Terrain\*\*.HeightMap.*.dds into a small mod), turn Terrain Shadows on,
-  check the log for "[TerrainShadows] heightmap tamriel: ..." and "running", then a valley at sunset (mountain shade
-  beyond the shadow distance), a wait of a few hours (shadows snap to the new sun), Tamriel <-> Solstheim.
+- 0.31.0 Terrain Shadows: runs in game (2026-12-05, Vyn: 5 heightmaps active, map 3936x5728 loaded, "running", no
+  errors); visual check pending (user: later). No Tamriel heightmap is active (14 in disabled "Bottled Shaders V2").
+  Test: clear weather, sunset, high ground, fixed camera, on/off screenshots; or add a `terrain` query that dumps the
+  shadow-height map. A town / fog A/B was inconclusive.
 - 0.30.10 in game (untested): normal load (HiZ / LLF / SSGI / Skylighting / IBL status "running", nothing stuck on
   "compiling"); cold cache: delete Data\ShaderCache\LiteShaders (in the MO2 overwrite / mod that holds it), start, load a
   save: no ~1 s freeze after the loading screen. Review findings are all handled after this round (deferred minors in
