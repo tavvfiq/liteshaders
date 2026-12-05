@@ -1,6 +1,16 @@
 LiteShaders changelog
 =====================
 
+0.30.6 (2026-12-05) - Water effect on dry ground when the camera looks down
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.5.
+  - Water tiles (b5 WaterData: caustics, shore wetness, snow / skylight water tests) now use the main camera eye
+    (RE::Main::WorldRootCamera). They were built at the frame's first draw from posAdjust, which with water in view is
+    the water-reflection camera (eye mirrored below the water): in game (Riverwood, third-person downview) draws 1-235
+    eye z 301, sun shadow 236-1342 z 15600, main 1343+ z 634 -> water read at ~800 instead of 467, above the camera, so
+    every pixel got caustics / wetness, stronger the steeper the camera looked down. Test: test_water1 in
+    tools/test_review_fixes.py.
+  Install: copy releases/0.30.6/LiteShaders over the previous install. No shader change.
+
 0.30.5 (2026-12-05) - Six fixes from the feature review (untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.4. Findings: docs/REVIEW-2026-12-05-features.md.
   Fixes reviewed by a fresh reviewer (opus): 0 Critical, 2 Important (both fixed), 6 Minor (4 fixed, 2 deferred).

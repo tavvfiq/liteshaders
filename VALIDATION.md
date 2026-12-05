@@ -992,3 +992,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Suite: test_review_fixes 6/6, test_framegen_math 9/9, test_framegen_wiring 20/20, test_dlss_math 9/9,
   test_dlss_wiring 4/4, test_fetch_nvidia 6/6, test_release_layout 4/4, test_er_gi_rooms 13/13, test_er_gi_math 11/11.
   xmake -y ok, 0 warnings. In game: untested.
+
+## 0.30.6 (2026-12-05) - water tiles from the main camera
+- In game 0.30.5 (DebugQuery draws all, Riverwood downview): first-draw camera = water reflection (eye z 301 vs main 634);
+  kRAW_WATER written by 4 draws; screenshot shows caustics over cobblestones. test_water1 RED -> GREEN.
+- Suite all green (review_fixes 7/7 + 8 other files), xmake 0 warnings. In game: fix untested.

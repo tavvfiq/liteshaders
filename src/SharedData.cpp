@@ -139,7 +139,7 @@ namespace
 	}
 
 	// One b5 WaterData tile: port of Bottled Util::TryGetWaterData (src/Utils/Game.cpp). Runtime only: the loaded cell at
-	// eye + offset (TES::GetCell, null outside the loaded grid). xyz = average of the cell water's (or the worldspace
+	// main-camera eye + offset (TES::GetCell, null outside the loaded grid). xyz = average of the cell water's (or the worldspace
 	// water's) deep and shallow colour x the weather's water multiplier; w = cell water height - eye z
 	// (GetExteriorWaterHeight: -NI_INFINITY without water). No cell = (1, 1, 1, -FLT_MAX), Bottled's "no water".
 	SharedData::float4 TryGetWaterData(float a_offsetX, float a_offsetY)
@@ -149,7 +149,13 @@ namespace
 		auto*                    tes = RE::TES::GetSingleton();
 		if (!shadowState || !tes)
 			return none;
+		// main camera eye, the camera Lighting / grass shade with (CameraPosAdjust). Not posAdjust: UpdateShared runs at the
+		// frame's first draw, which can be the water-reflection camera (eye mirrored under the water: the height came out
+		// above the main camera, caustics / wetness on dry ground, worse the steeper the third-person camera looks down)
+		// or the sun shadow camera (other cell grid). posAdjust is the fallback before the camera exists.
 		auto position = shadowState->GetRuntimeData().posAdjust.getEye();
+		if (const auto* camera = RE::Main::WorldRootCamera())
+			position = camera->world.translate;
 		position.x += a_offsetX;
 		position.y += a_offsetY;
 		auto* cell = tes->GetCell(position);

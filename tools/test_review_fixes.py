@@ -88,6 +88,16 @@ def test_er1_fog_binds_main_camera_snapshot():
     assert "BindForCompute(true)" in fog and "BindPerFramePS(true)" in fog, "ER fog does not ask for the main camera"
 
 
+
+# WATER-1 (0.30.6, in game): water tiles are built at the frame's first draw, which can be the water-reflection or sun
+# shadow camera; heights relative to that eye put the water above the main camera (downview over Riverwood: caustics
+# and wetness on dry ground). The eye must be the main camera's.
+def test_water1_tiles_use_main_camera_eye():
+    s = read("SharedData.cpp")
+    fn = body(s, "SharedData::float4 TryGetWaterData(")
+    assert "WorldRootCamera()" in fn, "water tiles take the eye from whatever camera posAdjust holds at the first draw"
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
