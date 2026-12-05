@@ -3,6 +3,11 @@
 // between two scratch textures and copies the result back into the engine's HDR target.
 #pragma once
 
+#include "ShaderCompiler.h"
+
+#include <functional>
+#include <mutex>
+
 struct PostContext
 {
 	ID3D11ShaderResourceView*  input = nullptr;   // current HDR color
@@ -53,6 +58,35 @@ namespace PostProcess
 
 	// Compile a pixel/compute shader from Data\Shaders\LiteShaders\<file>; null on failure (logged).
 	ComPtr<ID3D11PixelShader>   CompilePS(const std::string& a_file, const std::vector<std::pair<std::string, std::string>>& a_defines = {}, const std::string& a_entry = "main");
+	// Data/Shaders/LiteShaders/<a_file>: where CompilePS / CompileCS look
+	std::filesystem::path EffectPath(const std::string& a_file);
+
+	// Compute shaders compiled on the ShaderCompiler pool and handed over on the render thread (review LIGHT-1: a compile
+	// on the render thread froze the first world frame on a cold cache). Owners must live for the whole process (the
+	// pool job keeps `this`): the features' static instances.
+	class AsyncComputeSet
+	{
+	public:
+		enum class State
+		{
+			kCompiling,
+			kReady,
+			kFailed
+		};
+		// render thread. a_key: the wanted variant (a different key compiles anew); a_requests: called only to start a
+		// compile. kReady: a_out holds the set compiled for a_key (replaced once, when it arrives). kCompiling / kFailed:
+		// a_out keeps what it held (an older variant, or empty). A failed key is retried only when the key changes.
+		State Poll(std::uint64_t a_key, const std::function<std::vector<ShaderCompiler::Request>()>& a_requests,
+			std::vector<ComPtr<ID3D11ComputeShader>>& a_out);
+
+	private:
+		std::mutex                               lock;
+		bool                                     busy = false;     // a job is queued or running
+		bool                                     arrived = false;  // the job finished; its result is not taken yet
+		std::uint64_t                            jobKey = 0, readyKey = ~0ull, failedKey = ~0ull;
+		std::vector<ComPtr<ID3D11ComputeShader>> result;           // empty = the job failed
+	};
+
 	ComPtr<ID3D11ComputeShader> CompileCS(const std::string& a_file, const std::vector<std::pair<std::string, std::string>>& a_defines = {}, const std::string& a_entry = "main");
 
 	// Dynamic constant buffer helper

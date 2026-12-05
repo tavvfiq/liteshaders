@@ -145,7 +145,7 @@ namespace PostProcess
 		c->Draw(3, 0);
 	}
 
-	static std::filesystem::path EffectPath(const std::string& a_file)
+	std::filesystem::path EffectPath(const std::string& a_file)
 	{
 		return std::filesystem::path("Data") / "Shaders" / "LiteShaders" / a_file;
 	}
@@ -164,6 +164,57 @@ namespace PostProcess
 		if (auto code = ShaderCompiler::Compile({ EffectPath(a_file), a_entry, "cs_5_0", a_defines }))
 			D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
 		return cs;
+	}
+
+	AsyncComputeSet::State AsyncComputeSet::Poll(std::uint64_t a_key, const std::function<std::vector<ShaderCompiler::Request>()>& a_requests,
+		std::vector<ComPtr<ID3D11ComputeShader>>& a_out)
+	{
+		{
+			std::scoped_lock guard(lock);
+			if (arrived) {
+				arrived = false;
+				if (result.empty()) {
+					failedKey = jobKey;
+				} else {
+					a_out = std::move(result);
+					readyKey = jobKey;
+				}
+				result.clear();
+			}
+			if (readyKey == a_key)
+				return State::kReady;
+			if (failedKey == a_key)
+				return State::kFailed;
+			if (busy)
+				return State::kCompiling;
+			busy = true;
+			jobKey = a_key;
+		}
+		// outside the lock: the job takes it when it finishes
+		ShaderCompiler::Enqueue([this, requests = a_requests()]() {
+			std::vector<ComPtr<ID3D11ComputeShader>> set;
+			try {
+				for (const auto& r : requests) {
+					ComPtr<ID3D11ComputeShader> cs;
+					if (auto code = ShaderCompiler::Compile(r))
+						D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
+					if (!cs) {
+						logger::error("{} ({}) failed to compile", r.file.string(), r.entry);
+						set.clear();
+						break;
+					}
+					set.push_back(std::move(cs));
+				}
+			} catch (const std::exception& e) {  // published as failed: busy must clear or the owner idles for the session
+				logger::error("compute shader job threw: {}", e.what());
+				set.clear();
+			}
+			std::scoped_lock guard(lock);
+			result = std::move(set);
+			arrived = true;
+			busy = false;
+		});
+		return State::kCompiling;
 	}
 
 	bool Run(ID3D11Texture2D* a_hdrTexture, ID3D11ShaderResourceView* a_hdrSrv)

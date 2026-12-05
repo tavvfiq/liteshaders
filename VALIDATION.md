@@ -1053,3 +1053,17 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   (same-frame fog flag)" (expected order, runtime-evidenced); DynamicCubemaps "resources made" before "compiling",
   "running" 0.47 s later; no LiteShaders warnings / errors (Streamline FG warnings only). User: world map open / close
   and load fine ("ok works").
+
+## 0.30.10 (2026-12-05) - review round E (LIGHT-1)
+- tools/test_batch_e.py 0/4 -> 4/4, review pass 4/7 -> 7/7 (helper, no render-thread compile in the five features,
+  compile started from FrameBoundary, Skylighting / IBL setup no longer compiles; HiZ single key, throwing job
+  publishes, Skylighting / IBL fail early).
+- Fresh review (opus): Important I-1 HiZ FrameBoundary (predicted key) and Prepass (identity key) could cancel each other
+  every frame through the set's single ready slot -> FrameBoundary polls Prepass's last key. I-2 a throwing pool job left
+  busy set (feature "compiling" forever) -> caught, published as failed. Minor M-4 re-graded and fixed: Skylighting / IBL
+  compile failure now fails the feature in FrameBoundary (main menu), not mid-session. Deferred: M-3 LLF not ready by the
+  first world frame leaves world point lights off and LLF behaviours on (needs the compile to outlast the main menu);
+  M-5 HiZ drops culling during a hot-reload compile while the others keep the old set; M-6 SSGI variant change shows
+  vanilla SAO while compiling (correct); M-7 pool compile-failure log has no feature id; M-8 jobs capture `this`
+  (static owners; exit-time destruction order, pre-existing pattern).
+- Suite all green (batch_e 7/7 + 12 files); xmake 0 warnings. No shader change. In game: untested.

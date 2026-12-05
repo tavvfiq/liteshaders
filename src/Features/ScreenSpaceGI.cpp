@@ -344,6 +344,8 @@ public:
 	{
 		++frame;
 		SharedData::permutation.ExtraShaderDescriptor &= ~SharedData::kExtraSSGI;
+		if (enabled)
+			PollShaders();  // review LIGHT-1: compile from the main menu on, not in the first world frame
 		const bool loading = MenuOpen(RE::LoadingMenu::MENU_NAME);
 		if (wasLoading && !loading)
 			queuedReset = true;  // CS MenuOpenCloseEventHandler: drop the previous cell's history
@@ -477,39 +479,47 @@ private:
 		return { settings.resolutionMode, settings.temporalDenoiser, settings.enableGI, LinearLighting::Active(), ShaderCompiler::Generation() };
 	}
 
-	bool CompileShaders()
+	static std::uint64_t Key(const Variant& a_v)
+	{
+		return (static_cast<std::uint64_t>(a_v.generation) << 32) | (static_cast<std::uint64_t>(a_v.resolutionMode & 0xFF) << 8) |
+		       (a_v.temporal ? 4u : 0u) | (a_v.gi ? 2u : 0u) | (a_v.linear ? 1u : 0u);
+	}
+
+	// review LIGHT-1: the 9 passes compile on the pool (were compiled in the first Draw, on the render thread). A failed
+	// variant is not retried every frame; the next settings / Linear Lighting / file change retries.
+	PostProcess::AsyncComputeSet::State PollShaders()
 	{
 		compileAttempted = true;
 		const Variant v = WantedVariant();
-		compiled = v;  // a failed variant is not retried every frame; the next settings/LL/file change retries
-		std::vector<std::pair<std::string, std::string>> defines{ { "COMPUTESHADER", "" } };
-		if (v.resolutionMode == 1)
-			defines.emplace_back("HALF_RES", "");
-		if (v.resolutionMode == 2)
-			defines.emplace_back("QUARTER_RES", "");
-		if (v.temporal)
-			defines.emplace_back("TEMPORAL_DENOISER", "");
-		if (v.gi)
-			defines.emplace_back("GI", "");
-		if (v.linear)
-			defines.emplace_back("ENABLE_LL", "");  // the radiance input (kMAIN) is linear under Linear Lighting
-
-		std::array<ComPtr<ID3D11ComputeShader>, kPassCount> next;
-		for (int i = 0; i < kPassCount; ++i) {
-			auto d = defines;
-			if (i == kPrefilterDepths)
-				d.emplace_back("WEIGHTED_FILTER", "");
-			next[i] = PostProcess::CompileCS(std::format("SSGI\\{}.cs.hlsl", kShaderFiles[i]), d);
-			if (!next[i]) {
-				logger::error("[{}] SSGI/{}.cs.hlsl failed to compile", Id(), kShaderFiles[i]);
-				shadersOk = false;
-				return false;
+		const auto    state = compileSet.Poll(Key(v), [v] {
+			ShaderCompiler::Defines defines{ { "COMPUTESHADER", "" } };
+			if (v.resolutionMode == 1)
+				defines.emplace_back("HALF_RES", "");
+			if (v.resolutionMode == 2)
+				defines.emplace_back("QUARTER_RES", "");
+			if (v.temporal)
+				defines.emplace_back("TEMPORAL_DENOISER", "");
+			if (v.gi)
+				defines.emplace_back("GI", "");
+			if (v.linear)
+				defines.emplace_back("ENABLE_LL", "");  // the radiance input (kMAIN) is linear under Linear Lighting
+			std::vector<ShaderCompiler::Request> requests;
+			for (int i = 0; i < kPassCount; ++i) {
+				auto d = defines;
+				if (i == kPrefilterDepths)
+					d.emplace_back("WEIGHTED_FILTER", "");
+				requests.push_back({ PostProcess::EffectPath(std::format("SSGI\\{}.cs.hlsl", kShaderFiles[i])), "main", "cs_5_0", std::move(d) });
 			}
+			return requests;
+		}, shaderSet);
+		shadersOk = state != PostProcess::AsyncComputeSet::State::kFailed;
+		if (state == PostProcess::AsyncComputeSet::State::kReady && compiledKey != Key(v) && shaderSet.size() == kPassCount) {
+			std::ranges::copy(shaderSet, shaders.begin());
+			compiled = v;
+			compiledKey = Key(v);
+			queuedReset = true;  // history from another variant (resolution, colour space) does not match
 		}
-		shaders = std::move(next);
-		shadersOk = true;
-		queuedReset = true;  // history from another variant (resolution, colour space) does not match
-		return true;
+		return state;
 	}
 
 	void DropTextures()
@@ -614,13 +624,14 @@ private:
 		if (!EnsureTextures())
 			return SetStatus("idle: no kMAIN render target");
 		LoadNoise();  // no-op once loaded; throws (-> Fail) when the file is missing or malformed
-		if (!compileAttempted || compiled != WantedVariant())
-			CompileShaders();  // on failure the pass stays off until the settings, Linear Lighting or the files change
+		const auto compileState = PollShaders();
 		auto* depth = D3D::DepthSRV();
 		const auto mainColor = D3D::GetTarget(RE::RENDER_TARGETS::kMAIN);
 		const auto motion = D3D::GetTarget(RE::RENDER_TARGETS::kMOTION_VECTOR);
-		if (!shadersOk)
+		if (compileState == PostProcess::AsyncComputeSet::State::kFailed)
 			return SetStatus("compute shaders failed to compile (see log)");
+		if (compileState == PostProcess::AsyncComputeSet::State::kCompiling)
+			return SetStatus("compiling");
 		if (!noise || !cbuffer.Get() || !depth || !mainColor.srv || !motion.srv)
 			return SetStatus("idle: missing input (noise, constant buffer, depth, kMAIN or motion-vector SRV)");
 
@@ -783,7 +794,10 @@ private:
 	std::array<Tex, 2> accumFrames, ao, ilY, ilCoCg;
 	UINT texWidth = 0, texHeight = 0;
 	ComPtr<ID3D11ShaderResourceView> noise;
-	std::array<ComPtr<ID3D11ComputeShader>, kPassCount> shaders;
+	std::array<ComPtr<ID3D11ComputeShader>, kPassCount> shaders;    // the set for `compiled`
+	PostProcess::AsyncComputeSet                        compileSet;  // review LIGHT-1: compiled on the pool
+	std::vector<ComPtr<ID3D11ComputeShader>>            shaderSet;   // the pool's hand-over
+	std::uint64_t                                       compiledKey = ~0ull;  // Key(compiled) once a set was copied in
 	PostProcess::ConstantBuffer<SSGICB> cbuffer;
 	std::array<ID3D11ShaderResourceView*, 3> resultViews{};  // AO, IL Y, IL CoCg of the last Draw (owned by the textures above)
 	Variant compiled;

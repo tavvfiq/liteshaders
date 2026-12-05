@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.30.10 (2026-12-05) - Review round E: no compute-shader compile on the render thread (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.9. Findings: docs/REVIEW-2026-12-05-features.md.
+  Fresh review (opus): 0 Critical, 2 Important (fixed), 6 Minor (1 fixed, 5 deferred).
+  - LIGHT-1: HiZ Occlusion, Light Limit Fix, Screen Space GI, Skylighting and IBL compiled their compute shaders on the
+    render thread (HiZ / LLF in the first world frame after the loading screen): with a cold shader cache the game
+    froze for a second or more right after loading. They now compile on the shader pool (PostProcess::AsyncComputeSet),
+    started from the main menu on, and each feature idles (status "compiling") until its shaders are ready. Hot reload
+    keeps the previous shaders meanwhile (LLF, Skylighting, IBL); a failed first compile still turns the feature off
+    (Skylighting / IBL already in the main menu).
+  - tools/test_batch_e.py (7 tests).
+  Install: copy releases/0.30.10/LiteShaders over the previous install. Shader change: none.
+
 0.30.9 (2026-12-05) - Review round D: Dynamic Cubemaps start-up, ER fog transitions (confirmed in game by the user, 2026-12-05)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.8. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 1 Important (fixed), 5 Minor (2 fixed, 3 deferred).

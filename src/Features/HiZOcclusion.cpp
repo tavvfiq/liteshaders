@@ -185,6 +185,8 @@ public:
 	{
 		const bool ran = lastRunFrame == frame;
 		++frame;
+		if (enabled && hooked)
+			PollShaders(wantedReverse);  // review LIGHT-1: compile from the main menu on (the variant Prepass last wanted)
 		ClearThreadLists();  // raw pointers registered after this frame's Prepass may be freed before the next one
 		lastCulled = culledThisFrame.exchange(0, std::memory_order_relaxed);
 
@@ -221,6 +223,20 @@ public:
 			RE::BSGraphics::Renderer::GetSingleton()->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
 		if (!depthSRV)
 			return SetStatus("idle: no z-prepass depth copy");
+		// reversed depth only while Reverse-Z converted the targets (src/Features/ReverseZ.h); the engine PerFrame b12 then
+		// holds the reversed main projection too. Not from the format (review LIGHT-4): Terrain Blending's R32F blended copy
+		// is forward, only a converted engine target's own view is reversed.
+		const bool wantReverse = ReverseZ::IsReversedView(depthSRV);
+		wantedReverse = wantReverse;  // FrameBoundary polls the same key (one ready slot: two keys would cancel each other)
+		switch (PollShaders(wantReverse)) {
+		case PostProcess::AsyncComputeSet::State::kCompiling:
+			return SetStatus("compiling");  // no culling meanwhile (FrameBoundary drops the flags)
+		case PostProcess::AsyncComputeSet::State::kFailed:
+			throw std::runtime_error("compute shaders failed to compile (see log)");
+		default:
+			break;
+		}
+		reverse = wantReverse;
 		if (!EnsureResources(depthSRV))
 			throw std::runtime_error(status);
 
@@ -289,31 +305,23 @@ private:
 		return false;
 	}
 
+	// ---- compute shaders, compiled on the pool (review LIGHT-1); the variant: generation + reversed depth ----
+	PostProcess::AsyncComputeSet::State PollShaders(bool a_reverse)
+	{
+		const std::uint64_t key = (static_cast<std::uint64_t>(ShaderCompiler::Generation()) << 1) | (a_reverse ? 1u : 0u);
+		return compileSet.Poll(key, [a_reverse] {
+			ShaderCompiler::Defines d;
+			if (a_reverse)
+				d.emplace_back("REVERSE_Z", "");
+			return std::vector<ShaderCompiler::Request>{ { PostProcess::EffectPath("HiZOcclusion\\HiZBuildLevel0CS.hlsl"), "main", "cs_5_0", d },
+				{ PostProcess::EffectPath("HiZOcclusion\\HiZDownsampleCS.hlsl"), "main", "cs_5_0", d },
+				{ PostProcess::EffectPath("HiZOcclusion\\HiZTestCS.hlsl"), "main", "cs_5_0", d } };
+		}, shaders);
+	}
+
 	// ---- GPU resources ----
 	bool EnsureResources(ID3D11ShaderResourceView* a_depth)
 	{
-		D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-		a_depth->GetDesc(&sd);
-		// reversed depth only while Reverse-Z converted the targets (src/Features/ReverseZ.h); the engine PerFrame b12 then
-		// holds the reversed main projection too. Not from the format (review LIGHT-4): Terrain Blending's R32F blended copy
-		// is forward, only a converted engine target's own view is reversed.
-		const bool wantReverse = ReverseZ::IsReversedView(a_depth);
-		if (ShaderCompiler::Generation() != compiledGeneration || wantReverse != reverse || !testCS) {
-			compiledGeneration = ShaderCompiler::Generation();
-			reverse = wantReverse;
-			std::vector<std::pair<std::string, std::string>> defines;
-			if (reverse)
-				defines.emplace_back("REVERSE_Z", "");
-			level0CS = PostProcess::CompileCS("HiZOcclusion\\HiZBuildLevel0CS.hlsl", defines);
-			downsampleCS = PostProcess::CompileCS("HiZOcclusion\\HiZDownsampleCS.hlsl", defines);
-			testCS = PostProcess::CompileCS("HiZOcclusion\\HiZTestCS.hlsl", defines);
-			if (!level0CS || !downsampleCS || !testCS) {
-				testCS = nullptr;
-				SetStatus("compute shaders failed to compile (see log)");
-				return false;
-			}
-		}
-
 		ComPtr<ID3D11Resource> res;
 		a_depth->GetResource(&res);
 		ComPtr<ID3D11Texture2D> tex;
@@ -380,9 +388,9 @@ private:
 		ID3D11UnorderedAccessView* uav = mips[0].uav.Get();
 		c->CSSetShaderResources(0, 1, &a_depth);
 		c->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		c->CSSetShader(level0CS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[kLevel0].Get(), nullptr, 0);
 		c->Dispatch((width + 15) / 16, (height + 15) / 16, 1);
-		c->CSSetShader(downsampleCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[kDownsample].Get(), nullptr, 0);
 		for (std::size_t m = 0; m + 1 < mips.size(); ++m) {
 			c->CSSetUnorderedAccessViews(0, 1, &nullUAV, nullptr);
 			ID3D11ShaderResourceView* src = mips[m].srv.Get();
@@ -501,7 +509,7 @@ private:
 		c->CSSetConstantBuffers(12, 1, &frameCB);
 		c->CSSetShaderResources(0, 2, srvs);
 		c->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		c->CSSetShader(testCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[kTest].Get(), nullptr, 0);
 		c->Dispatch((count + 255) / 256, 1, 1);
 
 		ID3D11ShaderResourceView*  nullSRVs[2]{};
@@ -594,8 +602,15 @@ private:
 	std::vector<Mip>                        mips;
 	UINT                                    width = 0, height = 0;
 	bool                                    reverse = false;
-	ComPtr<ID3D11ComputeShader>             level0CS, downsampleCS, testCS;
-	std::uint32_t                           compiledGeneration = ~0u;
+	enum : std::size_t
+	{
+		kLevel0,
+		kDownsample,
+		kTest
+	};
+	PostProcess::AsyncComputeSet             compileSet;  // review LIGHT-1: compiled on the pool
+	std::vector<ComPtr<ID3D11ComputeShader>> shaders;     // kLevel0, kDownsample, kTest (the set for `reverse` once ready)
+	bool                                     wantedReverse = ReverseZ::Active();  // Prepass's last key (before it: the latch)
 	ComPtr<ID3D11Buffer>                    boundsBuffer, resultsBuffer;
 	ComPtr<ID3D11ShaderResourceView>        boundsSRV;
 	ComPtr<ID3D11UnorderedAccessView>       resultsUAV;
