@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.31.1 (2026-12-05) - Frame generation: Output pace (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.0.
+  - NVIDIA Frame Generation > Output pace: Full refresh (default, as before) / Half / Third / Quarter of refresh.
+    Caps shown frames at that exact fraction (the real-frame Reflex cap divides by it; 2x / 3x / 4x, Dynamic paces
+    itself). Without G-SYNC, VSync holds each frame for whole refreshes; when the game cannot reach the full rate the
+    frames alternate between 1, 2 and 3 refreshes. PresentMon on a 144 Hz display at 77 FPS shown (2x): 24% of frames
+    held 1 refresh, 66% 2, 9% 3, runs of 6.9 / 20.8 ms. Half refresh there = 72 FPS shown, 36 game frames, each 2
+    refreshes. With G-SYNC keep Full refresh.
+  - fg query: "output pace: refresh N Hz / d, real-frame cap X us".
+  - tools/test_framegen_math.py (+1), tools/test_framegen_wiring.py (+1).
+  Install: copy releases/0.31.1/LiteShaders over the previous install. Shader change: none.
+
 0.31.0 (2026-12-05) - Terrain Shadows (Bottled port, opt-in, untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.10.
   Fresh review (opus): 0 Critical, 0 Important, 7 Minor (1 re-graded and fixed, 6 deferred).

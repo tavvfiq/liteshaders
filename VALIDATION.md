@@ -1084,3 +1084,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   zwhite not rejected; M-6 heightmap DDS (up to ~23 MB) read on the render thread at a worldspace change (as Bottled);
   M-7 god rays (VL compute) do not get terrain shadows (Bottled binds CS t60 too).
 - Suite all green (14 files); xmake 0 warnings. In game: untested.
+
+## 0.31.1 (2026-12-05) - FG Output pace
+- Evidence (user session, 0.31.0): PresentMon 2.6.1 (official GameTechDev release, sha256 809c3396... matches the
+  release digest), 30 s, SkyrimSE.exe, Hardware: Independent Flip, SyncInterval 1, no tearing: 1998 presents, 77 FPS,
+  display intervals quantized to 6.94 ms (144 Hz, no VRR): 1 refresh 485, 2 refreshes 1315, 3 refreshes 181, 4-5 16;
+  real frames ~26 ms (38.5 FPS, present pairs); one 90 ms CPU hitch (game side). FG state running, status ok.
+- tools/test_framegen_wiring.py 20/21 -> 21/21 (divisor reaches the cap, saved, clamped); test_framegen_math +1
+  (Python rule). Suite all green; xmake 0 warnings. In game: untested.
+- Review (cavecrew-reviewer): 0 problems, 2 minor deferred: the Output pace preview shows "(72 FPS)" while the
+  mode is Dynamic / off (no cap then); with the refresh unknown (0) the pace is silently ignored.
