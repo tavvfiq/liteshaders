@@ -64,7 +64,7 @@ public:
 		std::array<float, 3> sunTint{ 1.0f, 0.86f, 0.66f };
 		float                sunIntensity = 0.25f;
 		float                anisotropy = 0.6f;  // HG g
-		float                skyDepth = 0.9999f;
+		float                skyDepth = 0.999999f;  // as ER fog since 0.11.4: 0.9999 = ridges ~150k units out read as sky
 		bool                 debugOpacity = false;
 	};
 
@@ -86,6 +86,8 @@ public:
 		s.sunIntensity = a_j.value("sunIntensity", s.sunIntensity);
 		s.anisotropy = a_j.value("anisotropy", s.anisotropy);
 		s.skyDepth = a_j.value("skyDepth", s.skyDepth);
+		if (s.skyDepth == 0.9999f)  // the old default saved in Settings.json: move it to the corrected one (review ER-2)
+			s.skyDepth = Settings{}.skyDepth;
 		s.debugOpacity = a_j.value("debugOpacity", s.debugOpacity);
 		Sanitize();
 	}
@@ -139,7 +141,7 @@ public:
 		ImGui::SliderFloat("Sun lobe anisotropy (g)", &s.anisotropy, 0.0f, 0.95f, "%.2f");
 
 		ImGui::SeparatorText("Debug");
-		ImGui::SliderFloat("Sky depth", &s.skyDepth, 0.99f, 1.0f, "%.5f");
+		ImGui::SliderFloat("Sky depth", &s.skyDepth, 0.99f, 1.0f, "%.6f");
 		ImGui::Checkbox("Show fog opacity", &s.debugOpacity);
 		Sanitize();
 	}

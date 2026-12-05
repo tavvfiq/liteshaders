@@ -94,7 +94,7 @@ public:
 	struct Settings
 	{
 		int                  resolution = 0;  // 0 half, 1 quarter
-		float                skyDepth = 0.9999f;
+		float                skyDepth = 0.999999f;  // as ER fog since 0.11.4: 0.9999 = ridges ~150k units out read as sky
 		float                threshold = 0.6f;    // sky luminance (encoded HDR) below this casts no rays
 		float                edgeFade = 0.1f;     // uv width of the screen-edge mask fade
 		float                sunRadius = 0.9f;    // sky farther than this (screen heights) from the sun is ignored
@@ -115,6 +115,8 @@ public:
 		auto& s = settings;
 		s.resolution = a_j.value("resolution", s.resolution);
 		s.skyDepth = a_j.value("skyDepth", s.skyDepth);
+		if (s.skyDepth == 0.9999f)  // the old default saved in Settings.json: move it to the corrected one (review ER-2)
+			s.skyDepth = Settings{}.skyDepth;
 		s.threshold = a_j.value("threshold", s.threshold);
 		s.edgeFade = a_j.value("edgeFade", s.edgeFade);
 		s.sunRadius = a_j.value("sunRadius", s.sunRadius);
@@ -160,7 +162,7 @@ public:
 
 		ImGui::SeparatorText("Sky mask");
 		ImGui::Combo("Resolution", &s.resolution, kResolutions, static_cast<int>(std::size(kResolutions)));
-		ImGui::SliderFloat("Sky depth", &s.skyDepth, 0.99f, 1.0f, "%.5f");
+		ImGui::SliderFloat("Sky depth", &s.skyDepth, 0.99f, 1.0f, "%.6f");
 		ImGui::SliderFloat("Brightness threshold", &s.threshold, 0.0f, 4.0f, "%.2f");
 		ImGui::SliderFloat("Sun radius", &s.sunRadius, 0.1f, 3.0f, "%.2f");
 		ImGui::SliderFloat("Edge fade", &s.edgeFade, 0.0f, 0.5f, "%.2f");
