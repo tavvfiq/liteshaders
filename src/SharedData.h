@@ -142,6 +142,12 @@ namespace SharedData
 	inline constexpr UINT kWaterCausticsSlot = 65;
 	void SetWaterCausticsView(ID3D11ShaderResourceView* a_view);
 
+	// Terrain Shadows (Features/TerrainShadows.cpp, TerrainShadows/TerrainShadows.hlsli): shadow heights at PS t60 (Bottled
+	// TERRAIN_SHADOW_REGISTER; the other t60 user, PhysicalSky/CloudVoxel.hlsli, is never compiled). Same lifetime rules
+	// as the SSS view.
+	inline constexpr UINT kTerrainShadowSlot = 60;
+	void SetTerrainShadowView(ID3D11ShaderResourceView* a_view);
+
 	// Light Limit Fix (Features/LightLimitFix.cpp, LightLimitFix/LightLimitFix.hlsli): clustered lights at PS t35-t37
 	// (lights, light index list, light grid) and the per-draw strict-light buffer at PS b3. Same lifetime rules as
 	// the SSGI views; nulls unbind.
