@@ -31,6 +31,8 @@ def test_er9_tonemap_sanitized_after_menu_edits():
     san = body(s, "void Sanitize() override")
     assert "sourceGamma" in san and "displayGamma" in san, "ER Tonemap has no Sanitize with the gamma clamps"
     assert "Sanitize();" in body(s, "void DrawSettings() override"), "menu edits are not sanitized"
+    # fix review: a typed nan passes std::clamp; exposureComp 200 -> exp2 inf -> NaN
+    assert "isfinite" in san and "exposureComp" in san, "non-finite / huge typed values still reach the shader"
 
 
 # ER-8: a stale camera snapshot must hand the frame to vanilla TAA (false), not skip the resolve (true = raw jitter)
@@ -44,12 +46,13 @@ def test_er7_camera_cut_resets_taa_history():
     s = read("Features/ERTemporalAA.cpp")
     assert "WorldRootCamera()" in body(s, "bool CameraCut()"), "no camera-cut test on the main camera"
     assert "CameraCut()" in body(s, "bool Resolve()"), "Resolve does not check for camera cuts"
+    assert "currentState" in body(s, "bool CameraCut()"), "a 1st / 3rd person switch at close zoom can stay under the distance threshold"
 
 
 # ER-10: ER fog volumes (44-124 MB) stay resident after the feature is turned off
 def test_er10_fog_volumes_dropped_when_off():
     fb = body(read("Features/ERVolumetricFog.cpp"), "void FrameBoundary() override")
-    assert "!enabled" in fb and "dims = {}" in fb, "ER fog keeps its volumes when disabled"
+    assert "(!enabled || failed)" in fb and "dims = {}" in fb, "ER fog keeps its volumes when disabled or failed"
 
 
 # CORE-2: without the Present / ResizeBuffers detours nothing per-frame runs; replacement must stay off
@@ -57,6 +60,8 @@ def test_core2_failed_swapchain_hooks_keep_plugin_inactive():
     s = read("Hooks.cpp")
     i = s.index("const bool resize = hook::detour_vfunc<13, SwapChain_ResizeBuffers>")
     seg = s[i:s.index("g_ready = true;", i)]
+    resize = body(s, "struct SwapChain_ResizeBuffers")
+    assert "!g_ready" in resize[:resize.index("Menu::OnResizeBegin")], "ResizeBuffers runs feature resizes after init stopped"
     present = body(s, "struct SwapChain_Present")
     assert "!g_ready" in present[:present.index("Menu::Render")], "Present runs the per-frame steps after init stopped"
     assert re.search(r"if \(!present \|\| !resize\)\s*\{.*?logger::critical.*?return;", seg, re.S), "a failed swap-chain detour still sets g_ready"
@@ -94,7 +99,16 @@ def test_fx1_iswaterblend_replica_and_history_clear():
     assert '"ISWaterBlend"' in iss, "ISWaterBlend is not in the replica list"
     d = read("Deferred.cpp")
     assert "VTABLE_BSImagespaceShaderISWaterBlend[3]" in d and "write_vfunc(0x1" in d, "no ISWaterBlend Render hook"
-    assert "ClearRenderTargetView" in body(d, "static void thunk(void* a_shader"), "the Render hook does not clear the history"
+    thunk = body(d, "static void thunk(void* a_shader")
+    assert "ClearRenderTargetView" in thunk, "the Render hook does not clear the history"
+    # fix review: clear only the water history slots, and only while the replica (not vanilla) draws
+    assert "RTS::kWATER_1" in thunk and "RTS::kWATER_2" in thunk, "the clear target is not limited to the water history"
+    assert "ImageSpaceShaders::ReplicaActive(" in thunk, "the history is cleared under the vanilla ISWaterBlend too"
+    assert "kWATER_2" in body(d, "bool WaterHistoryOurs()"), "only kWATER_1 is checked"
+    assert "Deferred::InstallWaterBlendHook()" in read("Hooks.cpp"), "the Render hook is never installed"
+    assert "WaterHistoryOurs()" in body(iss, "bool Wanted("), "the replica is not gated on our history targets"
+    ct = (SRC.parent / "tools" / "compile_test.py").read_text(encoding="utf-8")
+    assert '"ISWaterBlend.hlsl"' in ct, "the replica has no compile test case"
 
 
 # FX-5: the freshly made RGBA16F water-history targets start undefined; clear them once at creation

@@ -11,7 +11,7 @@
 //      - no cbuffer at b0/b1/b3/b7-b11 (the engine fills only its own group; b4-b6/b13 are LiteShaders',
 //        b12 is the engine's per-frame buffer);
 //      - every replica PS input is a vanilla VS output (semantic, index, register, components).
-//   Only while Linear Lighting is active: without it the replica gains nothing over vanilla.
+//   When: see Wanted() (per replica: Linear Lighting, Volumetric Lighting, our RGBA16F water history).
 #include "ImageSpaceShaders.h"
 
 #include "Config.h"
@@ -300,6 +300,18 @@ namespace ImageSpaceShaders
 		if (std::string_view{ shader.originalShaderName } == kSupported[0])
 			g_replicaUsed = true;  // ER fog asks about the fog composite only
 		return entry->ps.Get();
+	}
+
+	bool ReplicaActive(std::string_view a_name)
+	{
+		const auto& core = Config::Get();
+		if (!core.replaceShaders || !core.classes[RE::BSShader::Type::ImageSpace] || !Wanted(a_name))
+			return false;
+		std::scoped_lock lock(g_lock);
+		return std::ranges::any_of(g_entries, [&](const auto& a_kv) {
+			const auto& shader = static_cast<const RE::BSImagespaceShader&>(*a_kv.first);
+			return shader.originalShaderName && a_name == shader.originalShaderName && a_kv.second->state == 1 && a_kv.second->verdict == 1;
+		});
 	}
 
 	bool ConsumeReplicaUsed()

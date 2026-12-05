@@ -23,4 +23,8 @@ namespace ImageSpaceShaders
 	// true when the replica ISSAOComposite was handed out since the last call (render thread). ER Volumetric Fog asks
 	// once per frame: only the replica ISSAOComposite can drop the vanilla fog it replaces.
 	bool ConsumeReplicaUsed();
+
+	// true while a verified replica of a_name (BSImagespaceShader::originalShaderName) is compiled, accepted and wanted,
+	// so the engine draws with it (Deferred's ISWaterBlend history clear asks before the engine's Render)
+	bool ReplicaActive(std::string_view a_name);
 }

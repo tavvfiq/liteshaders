@@ -456,14 +456,19 @@ private:
 		for (int i = 0; i < 3; ++i)
 			for (int j = 0; j < 3; ++j)
 				trace += r.entry[i][j] * cutRotate.entry[i][j];
-		const bool cut = cutValid && (t.GetDistance(cutTranslate) > kCutDistance || trace < kCutTrace);
+		// a 1st / 3rd person switch at close zoom can move the eye less than kCutDistance: the camera state id counts too
+		const auto* player = RE::PlayerCamera::GetSingleton();
+		const int   state = player && player->currentState ? static_cast<int>(player->currentState->id) : -1;
+		const bool  cut = cutValid && (t.GetDistance(cutTranslate) > kCutDistance || trace < kCutTrace || state != cutState);
 		cutTranslate = t;
 		cutRotate = r;
+		cutState = state;
 		cutValid = true;
 		return cut;
 	}
 	RE::NiPoint3                           cutTranslate{};
 	RE::NiMatrix3                          cutRotate{};
+	int                                    cutState = -1;
 	bool                                   cutValid = false;
 	bool                                   historyValid = false;
 	bool                                   resolverValid = false;  // the resolver resolved last frame (continuous history)

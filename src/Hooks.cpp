@@ -126,7 +126,7 @@ namespace
 	{
 		static HRESULT WINAPI thunk(IDXGISwapChain* a_this, UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags)
 		{
-			if (a_this != D3D::swapChain)
+			if (a_this != D3D::swapChain || !g_ready)  // !g_ready: init stopped (CORE-2), no feature was set up
 				return func(a_this, a_count, a_width, a_height, a_format, a_flags);
 			// DXGI rejects ResizeBuffers while any back-buffer view is alive
 			Menu::OnResizeBegin();

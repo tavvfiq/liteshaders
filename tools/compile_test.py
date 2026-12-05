@@ -489,6 +489,8 @@ PS_CASES = {
     "ISSAOComposite.hlsl": [["PSHADER", "ENABLE_LL"] + m for m in (["APPLY_SAO"], ["APPLY_FOG"], ["APPLY_SAO", "APPLY_FOG"])],
     # VolumetricLighting.cpp (0.10.0) via ImageSpaceShaders: engine macros + PSHADER, ENABLE_LL only under Linear Lighting
     "ISApplyVolumetricLighting.hlsl": [["PSHADER"] + l for l in ([], ["ENABLE_LL"])],
+    # ImageSpaceShaders.cpp (0.30.7, review FX-1a): Bottled's ISWaterBlend replica, engine macros (none) + PSHADER [+ ENABLE_LL]
+    "ISWaterBlend.hlsl": [["PSHADER"], ["PSHADER", "ENABLE_LL"]],
     "ISCompositeLensFlareVolumetricLighting.hlsl": [["PSHADER"] + m + l for m in (["VOLUMETRIC_LIGHTING"], ["LENS_FLARE"], ["VOLUMETRIC_LIGHTING", "LENS_FLARE"])
                                                     for l in ([], ["ENABLE_LL"])],
 }

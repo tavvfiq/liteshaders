@@ -40,6 +40,8 @@
 // LS_DEFERRED_LIGHTS variant adds its specular (t28), and the debug views are painted after the composite.
 #include "Deferred.h"
 
+#include "ImageSpaceShaders.h"
+
 #include "D3D.h"
 #include "Feature.h"
 #include "Hook.h"
@@ -625,12 +627,16 @@ namespace Deferred
 
 	bool WaterHistoryOurs()
 	{
-		auto* tex = d3d_cast<ID3D11Texture2D>(RendererTargets()[RTS::kWATER_1].texture);
-		if (!tex)
-			return false;
-		D3D11_TEXTURE2D_DESC d{};
-		tex->GetDesc(&d);
-		return d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+		for (auto slot : { RTS::kWATER_1, RTS::kWATER_2 }) {  // both: the second creation can fail after the first worked
+			auto* tex = d3d_cast<ID3D11Texture2D>(RendererTargets()[slot].texture);
+			if (!tex)
+				return false;
+			D3D11_TEXTURE2D_DESC d{};
+			tex->GetDesc(&d);
+			if (d.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)
+				return false;
+		}
+		return true;
 	}
 
 	namespace
@@ -640,8 +646,10 @@ namespace Deferred
 			static void thunk(void* a_shader, RE::BSTriShape* a_shape, RE::ImageSpaceEffectParam* a_param)
 			{
 				// Bottled: "Clear stale coverage left by discarded non-water pixels" (render target 1 = the history written)
+				// only the water history slots (Bottled trusts render target 1 blindly; a wrong slot would wipe a live
+				// target), and only while the replica draws: the vanilla shader's history layout is unknown
 				const auto target = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().renderTargets[1];
-				if (target != RTS::kNONE && target < RTS::kTOTAL && WaterHistoryOurs()) {
+				if ((target == RTS::kWATER_1 || target == RTS::kWATER_2) && ImageSpaceShaders::ReplicaActive("ISWaterBlend")) {
 					if (auto* rtv = d3d_cast<ID3D11RenderTargetView>(RendererTargets()[target].RTV)) {
 						constexpr float kZero[4]{};
 						D3D::context->ClearRenderTargetView(rtv, kZero);
