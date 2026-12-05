@@ -1,6 +1,17 @@
 LiteShaders changelog
 =====================
 
+0.31.2 (2026-12-05) - Frame generation: the FPS cap no longer halves generated output (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.1.
+  - Since 0.30.0 the Reflex frame cap was set to refresh / multiplier, meant as a cap on game frames. Streamline caps
+    the SHOWN frames with it while DLSS-G runs (measured: 27778 us -> 38.4 shown / 19.2 game FPS; 13889 us -> 77 shown
+    on 144 Hz at 2x), and lets them run 16/15 above it. So 2x was held near half the refresh (77 on 144 Hz), 3x near a
+    third, 4x near a quarter, whatever the GPU could do. The cap is now refresh / Output pace on shown frames,
+    corrected for the 16/15: Full refresh lets 2x reach the refresh, Half refresh shows exactly half.
+  - 0.31.1's Half refresh therefore showed ~38 FPS (19 game frames): fixed by the same change.
+  - fg query: "Reflex cap N us on shown frames".
+  Install: copy releases/0.31.2/LiteShaders over the previous install. Shader change: none.
+
 0.31.1 (2026-12-05) - Frame generation: Output pace (untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.0.
   - NVIDIA Frame Generation > Output pace: Full refresh (default, as before) / Half / Third / Quarter of refresh.

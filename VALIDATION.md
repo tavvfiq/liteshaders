@@ -1094,3 +1094,12 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   (Python rule). Suite all green; xmake 0 warnings. In game: untested.
 - Review (cavecrew-reviewer): 0 problems, 2 minor deferred: the Output pace preview shows "(72 FPS)" while the
   mode is Dynamic / off (no cap then); with the refresh unknown (0) the pace is silently ignored.
+
+## 0.31.2 (2026-12-05) - FG cap on shown frames
+- Evidence (0.31.1 in game, 144 Hz, 2x, Half refresh, cap 27778 us): PresentMon 791 presents in 20.6 s = 38.4 shown,
+  display intervals 4 refreshes (27.8 ms) 636 of 791; frame tokens 7108 -> 7298 in 9.88 s = 19.2 game FPS (2 shown per
+  token: DLSS-G generating). 0.31.0 Full refresh (cap 13889 us): 76.9 shown. Same ratio both: shown = 1.067 x 1e6 / cap,
+  i.e. Streamline's limiter caps the presented rate, 16/15 above. Not stated in sl_reflex.h / ProgrammingGuideDLSS_G.md
+  (DLSS-G guide only says Dynamic MFG is designed for the Reflex limiter). Measured at 2x only.
+- test_framegen_wiring 21/22 -> 22/22 (no multiplier in the C++ rule, overshoot compensated); math rule updated
+  (7407 us at 144 Hz full, 14815 us half). Suite all green; xmake 0 warnings. In game: untested.
