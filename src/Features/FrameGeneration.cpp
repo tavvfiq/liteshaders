@@ -62,12 +62,15 @@ namespace
 	// tools/test_framegen_math.py free_on_transition
 	bool FreeOnTransition(int a_prev, int a_next) { return a_prev != 0 && a_next == 0; }
 
-	// tools/test_framegen_math.py frame_limit_us: real frames capped at refresh / multiplier; Dynamic and off uncapped
-	std::uint32_t FrameLimitUs(int a_refreshHz, int a_mode)
+	// tools/test_framegen_math.py frame_limit_us: real frames capped at refresh / divisor / multiplier; Dynamic and off
+	// uncapped. Divisor 2 shows frames at half the refresh: under fixed-refresh VSync each stays exactly 2 refreshes
+	// instead of a 1 / 2 / 3-refresh mix when the game cannot reach the full rate (PresentMon, 2026-12-05: 77 FPS on 144 Hz).
+	std::uint32_t FrameLimitUs(int a_refreshHz, int a_mode, int a_divisor = 1)
 	{
 		if (a_mode < 1 || a_mode > 3 || a_refreshHz <= 0)
 			return 0;
-		return static_cast<std::uint32_t>(std::lround(1e6 / (static_cast<double>(a_refreshHz) / (a_mode + 1))));
+		const double shown = static_cast<double>(a_refreshHz) / std::clamp(a_divisor, 1, 4);
+		return static_cast<std::uint32_t>(std::lround(1e6 / (shown / (a_mode + 1))));
 	}
 
 	// tools/test_framegen_math.py vram_warning: (warned, log now); clears below budget * (1 - margin), logs on the rising edge
@@ -211,12 +214,25 @@ public:
 	// ---- settings (tools/test_framegen_math.py MODES) ----
 	struct Settings
 	{
-		int mode = 1;  // 0 off, 1 2x, 2 3x, 3 4x, 4 dynamic
+		int mode = 1;           // 0 off, 1 2x, 2 3x, 3 4x, 4 dynamic
+		int outputDivisor = 1;  // shown frames capped at refresh / this (1 full, 2 half, 3 third, 4 quarter)
 	} settings;
 
-	void LoadSettings(const nlohmann::json& a_j) override { settings.mode = a_j.value("mode", settings.mode); }
-	void SaveSettings(nlohmann::json& a_j) const override { a_j["mode"] = settings.mode; }
-	void Sanitize() override { settings.mode = std::clamp(settings.mode, 0, 4); }
+	void LoadSettings(const nlohmann::json& a_j) override
+	{
+		settings.mode = a_j.value("mode", settings.mode);
+		settings.outputDivisor = a_j.value("outputDivisor", settings.outputDivisor);
+	}
+	void SaveSettings(nlohmann::json& a_j) const override
+	{
+		a_j["mode"] = settings.mode;
+		a_j["outputDivisor"] = settings.outputDivisor;
+	}
+	void Sanitize() override
+	{
+		settings.mode = std::clamp(settings.mode, 0, 4);
+		settings.outputDivisor = std::clamp(settings.outputDivisor, 1, 4);
+	}
 
 	void DrawSettings() override
 	{
@@ -309,7 +325,7 @@ public:
 		}
 		// Reflex stays on while a mode is chosen (menus included): the first frame after a menu must already carry Reflex
 		Reflex::Request(Reflex::kFrameGen, mode && !failed ? 1 : 0);
-		Reflex::SetFrameLimitUs(FrameLimitUs(refreshHz, generating ? mode : 0));
+		Reflex::SetFrameLimitUs(FrameLimitUs(refreshHz, generating ? mode : 0, settings.outputDivisor));
 
 		CheckVram();
 		if (state == FgState::kRunning) {
@@ -442,6 +458,8 @@ public:
 		return { std::format("  dlss-g: state {}, presented {}, status {:#x} ({}), max generated {}, dynamic {}, vsync {}, inputs {}x{}",
 			kStateText[static_cast<int>(state)], caps.presented, caps.status, FrameGen::DLSSG::StatusText(caps.status), caps.maxGen, caps.dynamicOk,
 			caps.vsyncOk, width, height),
+			std::format("  output pace: refresh {} Hz / {}, real-frame cap {} us ({})", refreshHz, settings.outputDivisor,
+				FrameLimitUs(refreshHz, state == FgState::kRunning ? (settings.mode) : 0, settings.outputDivisor), Reflex::Status()),
 			std::format("  capture: {}", *captureMiss ? captureMiss : "ok"),
 			std::format("  frame tokens {}, repeat calls in a frame {}, presents without a new token {}", FrameGen::DLSSG::Stats().tokens,
 				FrameGen::DLSSG::Stats().repeatCalls, FrameGen::DLSSG::Stats().presentsNoNewToken) };
@@ -565,6 +583,21 @@ private:
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("2x / 3x / 4x: frames shown per game frame. Dynamic: the driver picks the multiplier to reach the "
 							  "display's refresh rate. More generated frames = smoother motion, a little more input latency.");
+		// output pace: cap shown frames at an exact fraction of the refresh (fixed-refresh VSync judder fix)
+		static const char* kPace[] = { "Full refresh", "Half refresh", "Third of refresh", "Quarter of refresh" };
+		int pace = settings.outputDivisor - 1;
+		const std::string preview = refreshHz > 0 ? std::format("{} ({} FPS)", kPace[pace], refreshHz / settings.outputDivisor) : kPace[pace];
+		if (ImGui::BeginCombo("Output pace", preview.c_str())) {
+			for (int i = 0; i < 4; ++i)
+				if (ImGui::Selectable(kPace[i], i == pace))
+					settings.outputDivisor = i + 1;
+			ImGui::EndCombo();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Caps shown frames at an exact fraction of the display's refresh (2x / 3x / 4x; Dynamic paces itself).\n"
+							  "Without G-SYNC, VSync holds each frame for whole refreshes: when the game cannot reach the full\n"
+							  "rate, frames alternate between 1, 2 and 3 refreshes (judder). Pick the fraction the game sustains,\n"
+							  "e.g. Half refresh on 144 Hz = 72 FPS shown, 36 game frames at 2x. With G-SYNC keep Full refresh.");
 	}
 
 	Shared                                            hudless, depth, motion;

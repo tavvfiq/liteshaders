@@ -24,11 +24,12 @@ def dlssg_options(mode, max_gen, dynamic_ok):
     return ("eDynamic", 0) if mode == "dynamic" else ("eOn", MULT[mode] - 1)
 
 
-def frame_limit_us(refresh_hz, mode):
-    """Reflex frameLimitUs: real frames capped at refresh / multiplier; Dynamic and off = 0 (no cap)."""
+def frame_limit_us(refresh_hz, mode, divisor=1):
+    """Reflex frameLimitUs: real frames capped at refresh / divisor / multiplier (divisor 2 = output at half refresh, so
+    every shown frame stays exactly 2 refreshes under fixed-refresh VSync); Dynamic and off = 0 (no cap)."""
     if mode not in MULT or refresh_hz <= 0:
         return 0
-    return round(1e6 / (refresh_hz / MULT[mode]))
+    return round(1e6 / (refresh_hz / max(1, min(divisor, 4)) / MULT[mode]))
 
 
 def sync_interval(fg_running, game_interval, vsync_ok):
@@ -92,6 +93,15 @@ def test_frame_limit_us():
     assert [frame_limit_us(144, m) for m in ("2x", "3x", "4x")] == [13889, 20833, 27778]
     assert frame_limit_us(144, "dynamic") == 0 and frame_limit_us(144, "off") == 0
     assert frame_limit_us(0, "2x") == 0  # unknown refresh: no cap
+
+
+# output pace (0.31.1): 144 Hz half refresh = 72 shown = 36 real at 2x, 24 real at 3x; third = 48 shown
+def test_frame_limit_us_output_divisor():
+    assert frame_limit_us(144, "2x", 1) == frame_limit_us(144, "2x")
+    assert [frame_limit_us(144, m, 2) for m in ("2x", "3x", "4x")] == [27778, 41667, 55556]
+    assert frame_limit_us(144, "2x", 3) == 41667
+    assert frame_limit_us(144, "dynamic", 2) == 0  # the driver paces Dynamic to the refresh
+    assert frame_limit_us(144, "2x", 0) == frame_limit_us(144, "2x", 1) and frame_limit_us(144, "2x", 9) == frame_limit_us(144, "2x", 4)
 
 
 def test_sync_interval():

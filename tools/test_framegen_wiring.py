@@ -102,6 +102,13 @@ def test_request_max():
         assert "SetMode(" not in text, f"{name} still calls SetMode"
 
 
+# output pace (0.31.1): the divisor setting reaches the cap, is saved, and is clamped
+def test_output_divisor_setting():
+    assert "FrameLimitUs(refreshHz, generating ? mode : 0, settings.outputDivisor)" in FG, "divisor not passed to the cap"
+    assert '"outputDivisor"' in FG and FG.count('"outputDivisor"') >= 2, "divisor not loaded / saved"
+    assert "std::clamp(settings.outputDivisor, 1, 4)" in FG, "divisor not clamped"
+    assert "a_divisor" in FG[FG.index("std::uint32_t FrameLimitUs("):FG.index("std::uint32_t FrameLimitUs(") + 400], "C++ rule lacks the divisor"
+
 def test_frame_limit_from_rule():
     # tools/test_framegen_math.py frame_limit_us feeds the Reflex frame cap
     assert "Reflex::SetFrameLimitUs(FrameLimitUs(" in FG, "frame cap not taken from FrameLimitUs"
