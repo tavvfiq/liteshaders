@@ -1155,3 +1155,6 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   judged visually). G-buffer: pebble albedo 0.098 vs ground 0.073 (texture not dark).
 - Root cause of 0.32.5 miss: GRASS_LIGHTING only for technique 9; technique 2 = `#else` path (RunGrass.hlsl ~1414).
 - tools/test_grass_solid.py 3/4 -> 4/4. Suite green. compile_test --only RunGrass 1208/1208. xmake 0 warnings.
+- In game 0.32.6 (2026-12-06, noon): pebbles brown-grey with sun-side shading, no longer black. grassRootLight
+  0.35 -> 1.0 -> 0.35 no longer changes the pebbles (solid objects skip root occlusion); it still changes grass roots
+  (lower-half near-black share 0.084 / 0.047 / 0.082). Confirmed in game.
