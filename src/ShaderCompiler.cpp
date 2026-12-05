@@ -124,6 +124,21 @@ namespace
 		return in ? blob : nullptr;
 	}
 
+	// review CORE-6: a cache file cut short (disk full, killed mid-write) or damaged used to become a permanent shader
+	// failure (CreateShader fails, the entry is marked failed, nothing compiles it again). A DXBC container starts with
+	// "DXBC" and stores its own total size at byte 24: both must match. shortcut: no checksum check, add the DXBC MD5
+	// test if a corrupted-but-complete file is ever seen.
+	bool ValidBlob(ID3DBlob* a_blob)
+	{
+		const auto* bytes = static_cast<const std::uint8_t*>(a_blob->GetBufferPointer());
+		const auto  size = a_blob->GetBufferSize();
+		if (size < 32 || std::memcmp(bytes, "DXBC", 4) != 0)
+			return false;
+		std::uint32_t total = 0;
+		std::memcpy(&total, bytes + 24, 4);
+		return total == size;
+	}
+
 	void StoreCached(const std::filesystem::path& a_path, ID3DBlob* a_blob)
 	{
 		std::error_code ec;
@@ -132,6 +147,13 @@ namespace
 		{
 			std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
 			out.write(static_cast<const char*>(a_blob->GetBufferPointer()), static_cast<std::streamsize>(a_blob->GetBufferSize()));
+			out.flush();
+			if (!out.good()) {  // review CORE-6: never rename a short write into place
+				out.close();
+				std::filesystem::remove(tmp, ec);
+				logger::warn("shader cache: write of {} failed, not cached", a_path.filename().string());
+				return;
+			}
 		}
 		std::filesystem::rename(tmp, a_path, ec);
 		if (ec)
@@ -170,8 +192,13 @@ namespace ShaderCompiler
 	ComPtr<ID3DBlob> Compile(const Request& a_request, std::string* a_errors)
 	{
 		const auto cachePath = CachePath(a_request);
-		if (auto cached = LoadCached(cachePath))
-			return cached;
+		if (auto cached = LoadCached(cachePath)) {
+			if (ValidBlob(cached.Get()))
+				return cached;
+			std::error_code ec;
+			std::filesystem::remove(cachePath, ec);  // damaged: compile from source below and store a good copy
+			logger::warn("shader cache: {} is damaged, recompiling {}", cachePath.filename().string(), a_request.file.filename().string());
+		}
 
 		std::vector<D3D_SHADER_MACRO> macros;
 		macros.reserve(a_request.defines.size() + 1);
