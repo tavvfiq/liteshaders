@@ -32,9 +32,8 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
-- 0.31.2 FG cap (untested): Full refresh should now show more than 77 FPS when the GPU allows (frame tokens per second
-  = game FPS via two fg queries); Half refresh 72 shown / 36 game. PresentMon both (scratchpad presentmon\). If the
-  16/15 overshoot is not constant (other refresh / multiplier), the half-refresh cadence drifts: check 1-refresh share.
+- 0.31.2 FG cap: user-confirmed in game 2026-12-05 ("no microstutter even with full refresh"); ~62 game FPS from frame
+  tokens (was capped at 38.5). Not re-captured with PresentMon; Half refresh not re-tested. 3x / 4x untested.
 - 0.31.1 FG Output pace (untested): set Half refresh, fg query shows "real-frame cap 27778 us" on 144 Hz 2x; PresentMon
   capture (scratchpad presentmon\PresentMon-2.6.1-x64.exe, elevated, --process_name SkyrimSE.exe --timed 30) should show
   ~all display intervals at 13.9 ms. Baseline (Full refresh): 1/2/3-refresh mix 24/66/9 %.

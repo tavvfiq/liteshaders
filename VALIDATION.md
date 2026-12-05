@@ -1103,3 +1103,6 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   (DLSS-G guide only says Dynamic MFG is designed for the Reflex limiter). Measured at 2x only.
 - test_framegen_wiring 21/22 -> 22/22 (no multiplier in the C++ rule, overshoot compensated); math rule updated
   (7407 us at 144 Hz full, 14815 us half). Suite all green; xmake 0 warnings. In game: untested.
+- In game 2026-12-05 (0.31.2, 2x, Full refresh, cap 7407 us): user-confirmed "no microstutter even with full refresh".
+  Frame tokens 9977 -> 10596 in 10.0 s = ~62 game FPS (window included a 5 s menu / loading stretch, so a lower bound
+  of the running rate is not exact); before: 38.5 capped. Half refresh and 3x / 4x not re-tested; no PresentMon re-capture.
