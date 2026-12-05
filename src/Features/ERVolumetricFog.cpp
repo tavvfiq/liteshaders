@@ -332,6 +332,17 @@ public:
 		}
 		++frame;
 		PushLite(enabled && !failed && lastFrame + 1 == frame);
+		// review ER-10: the volumes (~44 MB Medium, ~124 MB High) and the scene copy go when the fog is turned off, as
+		// ER AO / ER TAA drop theirs; EnsureResources makes them again (dims no longer matches) with a history reset
+		if (!enabled && dims != std::array<UINT, 3>{}) {
+			injected = {};
+			integrated = {};
+			tail = {};
+			dims = {};
+			sceneCopy.Reset();
+			sceneCopySrv.Reset();
+			logger::info("[{}] off: volumes released", Id());
+		}
 	}
 
 	void FailedFrameBoundary() override { ERFogVolumes::Release(); }  // billboards hidden by volumes come back
