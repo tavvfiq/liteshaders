@@ -238,20 +238,25 @@ private:
 	// ---- collection (thread-local lists, merged on the render thread in Prepass) ----
 	void Collect(RE::BSGeometry* a_geo)
 	{
-		thread_local std::vector<RE::BSGeometry*>* list = nullptr;
+		thread_local ThreadList* list = nullptr;
 		if (!list) {
-			list = new std::vector<RE::BSGeometry*>();  // lives as long as the engine worker thread (never joined)
+			list = new ThreadList();  // lives as long as the engine worker thread (never joined)
 			std::lock_guard lock(listsLock);
 			lists.push_back(list);
 		}
-		list->push_back(a_geo);
+		// review LIGHT-5: the render thread clears / drains this list in ClearThreadLists / Consolidate; uncontended
+		// except at those two points per frame
+		std::lock_guard guard(list->lock);
+		list->items.push_back(a_geo);
 	}
 
 	void ClearThreadLists()
 	{
 		std::lock_guard lock(listsLock);
-		for (auto* l : lists)
-			l->clear();
+		for (auto* l : lists) {
+			std::lock_guard guard(l->lock);
+			l->items.clear();
+		}
 	}
 
 	std::vector<GeoRef> Consolidate()
@@ -260,10 +265,11 @@ private:
 		std::unordered_set<RE::BSGeometry*> seen;
 		std::lock_guard lock(listsLock);
 		for (auto* l : lists) {
-			for (auto* g : *l)
+			std::lock_guard guard(l->lock);
+			for (auto* g : l->items)
 				if (out.size() < kMaxGeometry && seen.insert(g).second)
 					out.emplace_back(g);
-			l->clear();
+			l->items.clear();
 		}
 		return out;
 	}
@@ -289,8 +295,9 @@ private:
 		D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
 		a_depth->GetDesc(&sd);
 		// reversed depth only while Reverse-Z converted the targets (src/Features/ReverseZ.h); the engine PerFrame b12 then
-		// holds the reversed main projection too. Not from the format: Terrain Blending's R32F blended copy is forward.
-		const bool wantReverse = ReverseZ::Active() && (sd.Format == DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS || sd.Format == DXGI_FORMAT_R32_FLOAT);
+		// holds the reversed main projection too. Not from the format (review LIGHT-4): Terrain Blending's R32F blended copy
+		// is forward, only a converted engine target's own view is reversed.
+		const bool wantReverse = ReverseZ::IsReversedView(a_depth);
 		if (ShaderCompiler::Generation() != compiledGeneration || wantReverse != reverse || !testCS) {
 			compiledGeneration = ShaderCompiler::Generation();
 			reverse = wantReverse;
@@ -560,7 +567,12 @@ private:
 	std::atomic<bool>                   collecting{ false };
 	std::atomic<std::uint32_t>          culledThisFrame{ 0 };
 	std::mutex                          listsLock;
-	std::vector<std::vector<RE::BSGeometry*>*> lists;
+	struct ThreadList
+	{
+		std::mutex                    lock;
+		std::vector<RE::BSGeometry*> items;
+	};
+	std::vector<ThreadList*> lists;
 	RE::TESObjectREFR*                  grabbed = nullptr;
 	bool                                hooked = false;
 

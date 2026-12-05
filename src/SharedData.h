@@ -82,6 +82,9 @@ namespace SharedData
 	// Sky sun-glare vertex shader (replica Sky.hlsl technique 1) occludes the glare against scene depth:
 	// it needs VS b4/b5 and VS t17 = kMAIN depth, all three together (port of CS BindSkyResources).
 	void BindSunGlareVS();
+	// review CORE-4: after a sun / moon pass (BindSunGlareVS), the first non-sky technique gets the default PS t17 back and
+	// VS t17 cleared; before, kMAIN depth stayed bound until the next Renderer::ResetState
+	void EndSunGlareDepth();
 
 	// LiteShaders tunables for replaced shaders: one 512-byte dynamic buffer bound at VS+PS b13, declared once in
 	// HLSL by LiteShaders/LiteParams.hlsli. Copies into a CPU mirror at a_offset that persists; the GPU copy is

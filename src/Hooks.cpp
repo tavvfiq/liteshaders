@@ -189,6 +189,7 @@ namespace
 			// per-frame state. Stay inactive like a failed device capture (the hooks that did install see g_ready false).
 			if (!present || !resize) {
 				logger::critical("swap chain hooks incomplete (Present {}, ResizeBuffers {}): LiteShaders inactive", present ? "ok" : "FAILED", resize ? "ok" : "FAILED");
+				ReverseZ::Abandon("swap chain hooks incomplete");  // targets already converted; BeforeDraw will not run
 				return;
 			}
 			const bool map = hook::detour_vfunc<14, Context_Map>(D3D::context);
@@ -311,6 +312,8 @@ namespace
 				func(a_renderer, a_vertexShader);
 				return;
 			}
+			if (g_currentShader && g_currentShader->shaderType.get() != RE::BSShader::Type::Sky)
+				SharedData::EndSunGlareDepth();  // review CORE-4: no-op unless a sun / moon pass left kMAIN depth at t17
 			auto& ss = ShadowState();
 			// Replica VS output layout differs from vanilla, so VS and PS are replaced together or not at all.
 			// The engine calls SetVertexShader before SetPixelShader inside BeginTechnique.
