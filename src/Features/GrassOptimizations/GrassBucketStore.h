@@ -93,6 +93,9 @@ public:
 	/** @brief Returns the bucket that owns this render proxy. */
 	GrassBucket* FindBucket(const RE::BSGeometry* shape);
 
+	/** @brief DebugQuery "grass": one line per mesh + texture (instances, model bound, canopy height, flags). */
+	std::vector<std::string> Describe() const;
+
 	/** @brief Retains the current registration while holding the lifecycle lock. */
 	std::shared_ptr<GrassShape> FindShape(RE::BSMultiStreamInstanceTriShape* shape);
 

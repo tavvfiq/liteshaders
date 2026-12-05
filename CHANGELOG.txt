@@ -1,6 +1,16 @@
 LiteShaders changelog
 =====================
 
+0.32.4 (2026-12-06) - Debug: `grass` query lists the grass meshes and their sizes
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.3.
+  - Query `grass`: Grass Optimizations' resident meshes with instances, model bound centre z / radius, canopy height,
+    sphere-normal / PBR flags, model path and texture. For the dark pebbles (user 2026-12-06): in game they are
+    grass-system draws (RunGrass technique 2, lit colour ~0.026 vs ground ~0.064). The grass lighting treats every
+    grass object as a thin blade (SSS amount 1 = opacity 0.5, so half the light leaves the back; canopy occlusion
+    0.5 at the base): a solid stone gets 25-50% of its light. Next: treat low, wide grass meshes as solid; the query
+    gives the cut-off from real data.
+  Install: copy releases/0.32.4/LiteShaders over the previous install (restart the game). Shader change: none.
+
 0.32.3 (2026-12-06) - Terrain: no flat dark distant-terrain cell next to the player
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.2.
   - A whole terrain cell next to the player could draw flat and dark with a hard straight edge (user, Enderal, Vyn).

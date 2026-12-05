@@ -1135,3 +1135,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   User: walking ~100 m away and back fixed it (grid re-centred). uGridsToLoad=5 (profile Skyrim.ini).
 - tools/test_terrain_lod_blend.py 1/3 -> 3/3. Suite 17 files green, xmake 0 warnings.
 - 0.32.1 outdoors GPU (overlay): GI inject 0.094 ms, ground gather < 0.001 ms, deferred composite 0.257 ms.
+
+## 0.32.4 (2026-12-06) - grass query; dark pebbles identified
+- In game (0.32.2, Enderal, noon): main target before / after the RunGrass technique-2 draws (1223-1249): those draws
+  wrote exactly the dark stones (and the grass). Lit colour mean 0.026 vs ground 0.064.
+- Lighting compile_test (0.32.3 terrain change): 2846/2846. xmake 0 warnings.

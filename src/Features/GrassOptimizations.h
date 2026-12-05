@@ -62,6 +62,8 @@ public:
 	// the occlusion pyramid (built in the first main-view grass setup of a frame when occlusion culling is on);
 	// other features may read it when GetBuildFrame() == GrassGlobals::Frame() (docs/GRASS_OPT_PORT.md)
 	const HiZPyramid& HiZ() const { return hiZ; }
+	// DebugQuery "grass": the resident buckets' meshes (render thread, like the bucket changes at frame end)
+	std::vector<std::string> DebugLines() const { return bucketStore.Describe(); }
 
 	/** @brief Identifies who sets up a grass pass: the engine, an optimized bucket, or nobody because optimized buckets cover it. */
 	enum class GrassPassSetup

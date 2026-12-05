@@ -10,6 +10,7 @@
 #include "Features/DLSS.h"
 #include "Features/FrameGeneration.h"
 #include "Features/ERGIVolume.h"
+#include "Features/GrassOptimizations.h"
 #include "Features/ReverseZ.h"
 #include "PerfOverlay.h"
 #include "ShaderCache.h"
@@ -276,6 +277,7 @@ namespace DebugQuery
 				Out("  screenshot   (back buffer at present, UI included)");
 				Out("  rt/depth ... <point> xN   N consecutive frames (names _1.._N)");
 				Out("  llf [frames]   log the LLF light list and local shadow cache every frame");
+				Out("  grass   Grass Optimizations: resident grass meshes (instances, model bound centre z / radius, canopy height)");
 				Out("  gi [dump]   ER GI Volume status, inputs, volume origin, lights / rooms seen; dump = ground colour map to gi_ground.dds");
 				Out("  dlss   NVIDIA DLSS status: NGX, DLAA feature size / flags / preset, evaluates, loaded nvngx_dlss.dll");
 				Out("  fg     NVIDIA Frame Generation status: startup decision, Streamline, proxy memory, DLSS-G state; 'fg dump' writes its inputs");
@@ -353,6 +355,9 @@ namespace DebugQuery
 			} else if (cmd == "llf") {
 				g_llfFrames = a.size() >= 2 ? std::clamp(std::atoi(a[1].c_str()), 1, 600) : 30;
 				Out(std::format("  logging LLF for the next {} frames", g_llfFrames));
+			} else if (cmd == "grass") {
+				for (auto& l : GrassOptimizationsAPI::Get().DebugLines())
+					Out(std::move(l));
 			} else if (cmd == "gi") {
 				for (auto& l : ERGIVolume::DebugLines())
 					Out(std::move(l));

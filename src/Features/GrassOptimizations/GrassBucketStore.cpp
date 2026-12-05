@@ -734,3 +734,42 @@ void GrassBucketStore::SetOptimizedReady(GrassBucket& bucket, bool ready)
 		snapshotDirty = true;
 	}
 }
+
+// DebugQuery "grass" (0.32.4): which grass meshes are resident and how big they are, to tell solid objects (pebbles,
+// stones) from blades. Canopy height is the one the shaders get (GrassBucketBuffers.cpp). Sorted by instances, 60 max.
+std::vector<std::string> GrassBucketStore::Describe() const
+{
+	struct Row
+	{
+		std::string mesh, texture;
+		std::uint64_t instances = 0;
+		std::uint32_t buckets = 0;
+		float centerZ = 0, radius = 0, canopy = 0;
+		bool sphere = false, pbr = false;
+	};
+	std::map<std::pair<std::string, std::string>, Row> rows;
+	for (const auto& [key, bucket] : buckets) {
+		const auto& d = key.draw;
+		std::string mesh = key.mesh ? key.mesh->stem : std::string("?");
+		std::string texture = bucket.asset.diffuseTexture ? std::string(bucket.asset.diffuseTexture->name.c_str()) : std::string("?");
+		auto& r = rows[{ mesh, texture }];
+		r.mesh = mesh, r.texture = texture;
+		r.instances += bucket.totalInstances;
+		++r.buckets;
+		r.centerZ = d.boundCenter[2], r.radius = d.modelRadius;
+		r.canopy = d.boundCenter[2] > 1.0f ? 2.0f * d.boundCenter[2] : std::max(d.boundCenter[2] + d.modelRadius, 1.0f);
+		r.sphere = d.sphereNormal, r.pbr = d.pbrMaterial;
+	}
+	std::vector<Row> sorted;
+	for (auto& [k, r] : rows)
+		sorted.push_back(std::move(r));
+	std::sort(sorted.begin(), sorted.end(), [](const Row& a, const Row& b) { return a.instances > b.instances; });
+	std::vector<std::string> out;
+	out.push_back(std::format("  grass meshes {} (buckets {})", sorted.size(), buckets.size()));
+	for (std::size_t i = 0; i < sorted.size() && i < 60; ++i) {
+		const auto& r = sorted[i];
+		out.push_back(std::format("  {:>7} inst  centre z {:6.1f} radius {:6.1f} canopy {:6.1f} z/r {:.2f}{}{}  {}  [{}]", r.instances, r.centerZ,
+			r.radius, r.canopy, r.radius > 0 ? r.centerZ / r.radius : 0.0f, r.sphere ? " sphere" : "", r.pbr ? " pbr" : "", r.mesh, r.texture));
+	}
+	return out;
+}
