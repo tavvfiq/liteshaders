@@ -61,6 +61,8 @@
 
 // Features/SubsurfaceScattering.cpp (Bottled DeferredPasses -> SubsurfaceScattering::DrawSSS)
 void SubsurfaceScattering_Draw(const D3D::Target& a_main, ID3D11ShaderResourceView* a_depth);
+// Features/ERGIVolume.cpp: phase 2 ground colour gather, needs this frame's ALBEDO + finished depth (after the composite)
+void ERGIVolume_GatherGround(ID3D11ShaderResourceView* a_albedo, ID3D11ShaderResourceView* a_depth);
 bool                                     Skylighting_CompositeActive();  // Features/Skylighting.cpp
 std::array<ID3D11ShaderResourceView*, 3> Skylighting_CompositeSRVs();    // probes, coverage, zenith
 bool                                     IBL_CompositeActive();          // Features/IBL.cpp
@@ -427,6 +429,7 @@ private:
 		c->CSSetShaderResources(kERReflectionsSlot, 1, nullSrvs);
 		c->CSSetShaderResources(kSkylightingCoverageSlot, 2, nullSrvs);
 		c->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
+		ERGIVolume_GatherGround(D3D::GetTarget(kAlbedo).srv, depth);  // ER GI: the ground's colour for next frame's sun bounce
 		++frames;
 	}
 

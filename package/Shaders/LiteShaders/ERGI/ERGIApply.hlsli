@@ -1,5 +1,5 @@
 // ERGIApply.hlsli: reads the ER GI Volume (src/Features/ERGIVolume.cpp) in the replaced Lighting and RunGrass pixel
-// shaders (LS_ER_GI, tools/patches/93-er-gi.patch). Six volumes at t24-t29 (SharedData::kERGISlot): the static
+// shaders (LS_ER_GI, tools/patches/93-er-gi.patch), and in Particle / lit Effect (ApplyOmni, patch 94). Six volumes at t24-t29 (SharedData::kERGISlot): the static
 // 128 x 128 x 64 volume (32-unit cells) and the moving-light 64 x 64 x 32 volume (64-unit cells), each L1 SH per colour.
 // What the caller gets: one bounce of diffuse light (irradiance, the colour space the PS lights in), occluded by ER AO
 // through the light-rig ambient weight, and the vanilla ambient scaled down by "ambient replace". The caller adds the
@@ -50,11 +50,32 @@ namespace LsERGIApply
 		{
 			const float3 n = normalize(a_n);
 			gi = LsERGI::SampleGI(LsERGIStaticR, LsERGIStaticG, LsERGIStaticB, a_posMS, n, LiteParams::GIEyeMod.xyz, CentreMS(LiteParams::GIEyeMod),
-				StaticDims, LiteParams::GIEyeMod.w);
+				StaticDims, LiteParams::GIEyeMod.w, false);
 			[branch] if (LiteParams::GIMisc.w > 0.5)  // no moving light this frame: skip its 24 Loads (the volume is all zero)
 				gi += LsERGI::SampleGI(LsERGIMovingR, LsERGIMovingG, LsERGIMovingB, a_posMS, n, LiteParams::GIDynEyeMod.xyz,
-					CentreMS(LiteParams::GIDynEyeMod), MovingDims, LiteParams::GIDynEyeMod.w);
+					CentreMS(LiteParams::GIDynEyeMod), MovingDims, LiteParams::GIDynEyeMod.w, false);
 			gi *= LiteParams::GIParams.x * lerp(1.0, a_ao, LiteParams::RigMisc.x);
+			const float replace = saturate(1.0 - Luminance(gi) / max(Luminance(a_ambient), 1e-4));
+			a_ambient = ColorManagement::SceneColor::ScaleByLinear(a_ambient, lerp(1.0, replace, LiteParams::GIParams.y));
+		}
+		return gi;
+	}
+
+	// Particles and lit effects (Particle.hlsl / Effect.hlsl, patch 94): the non-directional bounce at a_posMS (no surface
+	// normal, no AO) in the caller's light scale a_scale, with the same "ambient replace" on a_ambient. ER lights its
+	// particles from the GI volume the same way.
+	float3 ApplyOmni(inout float3 a_ambient, float3 a_posMS, float a_scale)
+	{
+		float3 gi = 0.0;
+		[branch] if (LiteParams::GIParams.x > 0.0 && MainView())
+		{
+			const float3 up = float3(0.0, 0.0, 1.0);  // ignored in omni mode
+			gi = LsERGI::SampleGI(LsERGIStaticR, LsERGIStaticG, LsERGIStaticB, a_posMS, up, LiteParams::GIEyeMod.xyz, CentreMS(LiteParams::GIEyeMod),
+				StaticDims, LiteParams::GIEyeMod.w, true);
+			[branch] if (LiteParams::GIMisc.w > 0.5)
+				gi += LsERGI::SampleGI(LsERGIMovingR, LsERGIMovingG, LsERGIMovingB, a_posMS, up, LiteParams::GIDynEyeMod.xyz,
+					CentreMS(LiteParams::GIDynEyeMod), MovingDims, LiteParams::GIDynEyeMod.w, true);
+			gi *= LiteParams::GIParams.x * a_scale;
 			const float replace = saturate(1.0 - Luminance(gi) / max(Luminance(a_ambient), 1e-4));
 			a_ambient = ColorManagement::SceneColor::ScaleByLinear(a_ambient, lerp(1.0, replace, LiteParams::GIParams.y));
 		}

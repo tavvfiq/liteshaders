@@ -110,14 +110,46 @@ def sun_bounce(cell, height, sun_dir, sun_color, shadow, albedo, cell_size, angl
     return tuple(tuple(c) for c in acc)
 
 
+# ---- phase 2: ground colour map (LiteShaders/ERGI/ERGIGroundCS.hlsl, ERGIInjectCS.hlsl GroundAlbedoAt) ----
+GROUND_BLEND = 0.1  # per-frame moving-average weight
+
+
+def ground_seen(pixel_ms, ground_ms, albedo):
+    """A projected ground point counts as seen when the pixel the camera shows there is that point (within 48 units
+    + 2% of the distance) and the G-buffer albedo there was written (not black)."""
+    dist = math.sqrt(sum(g * g for g in ground_ms))
+    gap = math.sqrt(sum((a - b) ** 2 for a, b in zip(pixel_ms, ground_ms)))
+    lum = 0.2126 * albedo[0] + 0.7152 * albedo[1] + 0.0722 * albedo[2]
+    return gap < 48.0 + 0.02 * dist and lum > 0.002
+
+
+def ground_blend(texel, seen_albedos, k=GROUND_BLEND):
+    """texel = (r, g, b, a), rgb premultiplied by a. No seen point this frame: unchanged (off screen keeps its colour)."""
+    if not seen_albedos:
+        return texel
+    n = len(seen_albedos)
+    mean = [sum(s[i] for s in seen_albedos) / n for i in range(3)]
+    return tuple(texel[i] + (mean[i] - texel[i]) * k for i in range(3)) + (texel[3] + (1.0 - texel[3]) * k,)
+
+
+def ground_albedo(texel, constant):
+    """Albedo the sun bounce uses: the seen colour, the constant setting for the unseen share."""
+    return tuple(texel[i] + constant[i] * (1.0 - texel[3]) for i in range(3))
+
+
+def ground_map_inside(column, map_origin, valid, dims=128):
+    """The ground column lies in the map the last gather wrote (else the constant: the texel holds another column)."""
+    return bool(valid) and all(o <= c < o + dims for c, o in zip(column, map_origin))
+
+
 # ---- CPU state (mirror of src/Features/ERGIVolume.cpp) ----
 DEFAULTS = {
     "strength": 1.0, "pointBounce": 0.35, "ambientShare": 0.5, "sunBounce": 1.0, "groundAlbedo": (0.25, 0.25, 0.25),
-    "ambientReplace": 0.0, "updateSlices": 8, "debugView": 0,
+    "ambientReplace": 0.0, "updateSlices": 8, "debugView": 0, "groundFromScreen": True,
 }
 RANGES = {
     "strength": (0.0, 4.0), "pointBounce": (0.0, 4.0), "ambientShare": (0.0, 1.0), "sunBounce": (0.0, 4.0),
-    "ambientReplace": (0.0, 1.0), "updateSlices": (1, 64), "debugView": (0, 4),
+    "ambientReplace": (0.0, 1.0), "updateSlices": (1, 64), "debugView": (0, 4), "groundFromScreen": (False, True),
 }
 
 
@@ -273,6 +305,43 @@ def test_sun_bounce_flat_ground():
     assert buried[0] == (0.0, 0.0, 0.0, 0.0)  # cell under the ground: every sample is above it
     nomap = sun_bounce((0.0, 0.0, 0.0), lambda x, y: None, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
     assert nomap[0] == (0.0, 0.0, 0.0, 0.0)  # outside the zenith capture
+
+
+def test_ground_seen():
+    g = (0.0, 1000.0, -100.0)
+    assert ground_seen(g, g, (0.3, 0.4, 0.2))
+    assert ground_seen((0.0, 1060.0, -100.0), g, (0.3, 0.4, 0.2))  # 60 < 48 + 20
+    assert not ground_seen((0.0, 1100.0, -100.0), g, (0.3, 0.4, 0.2))  # a tree in front: another surface
+    assert not ground_seen(g, g, (0.0, 0.0, 0.0))  # albedo never written there
+
+
+def test_ground_blend_converges_and_holds():
+    t = (0.0, 0.0, 0.0, 0.0)
+    for _ in range(200):
+        t = ground_blend(t, [(0.1, 0.5, 0.1), (0.1, 0.3, 0.1)])
+    assert abs(t[3] - 1.0) < 1e-6 and abs(t[1] - 0.4) < 1e-6  # mean of the seen points, fully seen
+    assert ground_blend(t, []) == t  # off screen this frame: kept
+
+
+def test_ground_albedo_falls_back():
+    c = (0.25, 0.25, 0.25)
+    assert ground_albedo((0.0, 0.0, 0.0, 0.0), c) == c  # never seen: the setting
+    full = ground_albedo((0.1, 0.4, 0.1, 1.0), c)
+    assert full == (0.1, 0.4, 0.1)  # always seen: the real colour
+    half = ground_blend((0.0, 0.0, 0.0, 0.0), [(0.1, 0.4, 0.1)], k=0.5)
+    assert all(abs(x - y) < 1e-9 for x, y in zip(ground_albedo(half, c), (0.175, 0.325, 0.175)))  # partly seen: in between
+
+
+def test_ground_map_inside():
+    assert ground_map_inside((10, 10), (0, 0), True)
+    assert not ground_map_inside((128, 10), (0, 0), True)  # one past the map: that texel holds column 0
+    assert not ground_map_inside((-1, 10), (0, 0), True)
+    assert not ground_map_inside((10, 10), (0, 0), False)  # no gather (Deferred off, setting off)
+
+
+def test_sanitize_ground_from_screen():
+    assert sanitize({})["groundFromScreen"] is True
+    assert sanitize({"groundFromScreen": False})["groundFromScreen"] is False
 
 
 def main():

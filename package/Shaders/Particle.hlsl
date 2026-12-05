@@ -299,6 +299,10 @@ cbuffer PerGeometry : register(b2)
 #	include "Common/Permutation.hlsli"
 #	include "Common/ShadowSampling.hlsli"
 
+#	if defined(LS_ER_GI)
+#		include "LiteShaders/ERGI/ERGIApply.hlsli"
+#	endif
+
 #	if defined(IBL)
 #		include "IBL/IBL.hlsli"
 #	endif
@@ -584,6 +588,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	if (SharedData::iblSettings.EnableIBL) {
 		ambientColor = ImageBasedLighting::GetDiffuseIBL(ambientColor, float3(0, 0, -1), positionWS.xyz);
 	}
+#	endif
+
+#	if defined(LS_ER_GI)
+	// ER GI Volume: the bounce around the particle, non-directional (ER lights particles from its GI volume); joins the
+	// ambient before the light rig splits it. Particle ambient carries no light multiplier, so the bounce adds as is.
+	const float3 lsGI = LsERGIApply::ApplyOmni(ambientColor, positionWS.xyz, 1.0);
+	ambientColor += lsGI;
 #	endif
 
 #	if defined(LS_ER_RIG)

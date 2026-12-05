@@ -61,13 +61,15 @@ namespace LsERGI
 	// sampler slot is free in the replica classes; tools/test_er_gi_math.py trilinear_taps), sampled half a cell along the
 	// normal (ER SafeVoxelJacobian idea), each tap weighted by whether its cell centre lies in front of the surface (the
 	// tangent check Skylighting.hlsli uses against leaks through thin walls), edge-faded.
+	// a_omni (particles / effects, phase 2): no surface, so no normal offset or tangent weight, and the result is the
+	// non-directional part (L0 irradiance, the mean over all normals; a_n is ignored).
 	static const float MinTangentWeight = 0.03;
 
 	float3 SampleGI(Texture3D<float4> a_r, Texture3D<float4> a_g, Texture3D<float4> a_b, float3 a_posMS, float3 a_n, float3 a_eyeMod,
-		float3 a_centreMS, uint3 a_dims, float a_cellSize)
+		float3 a_centreMS, uint3 a_dims, float a_cellSize, bool a_omni)
 	{
 		const float3 volumeSize = float3(a_dims) * a_cellSize;
-		const float3 p = a_posMS + a_n * (0.5 * a_cellSize);
+		const float3 p = a_omni ? a_posMS : a_posMS + a_n * (0.5 * a_cellSize);
 		const float  fade = EdgeFade(p - a_centreMS, volumeSize, a_cellSize);
 		float3       gi = 0.0;
 		[branch] if (fade > 0.0)
@@ -83,7 +85,7 @@ namespace LsERGI
 				const float3 tw = lerp(1.0 - f, f, o);
 				// the tap cell's centre, camera-relative: the sample point moved by the texel offset
 				const float3 centreMS = p + (o - f) * a_cellSize;
-				const float  w = tw.x * tw.y * tw.z * (saturate(dot(normalize(centreMS - a_posMS), a_n)) + MinTangentWeight);
+				const float  w = tw.x * tw.y * tw.z * (a_omni ? 1.0 : saturate(dot(normalize(centreMS - a_posMS), a_n)) + MinTangentWeight);
 				const int3   id = int3(fmod(base + o + float3(a_dims), float3(a_dims)));
 				shR += a_r.Load(int4(id, 0)) * w;
 				shG += a_g.Load(int4(id, 0)) * w;
@@ -91,7 +93,7 @@ namespace LsERGI
 				wSum += w;
 			}
 			const float inv = fade / max(wSum, 1e-4);
-			gi = float3(EvalL1(shR * inv, a_n), EvalL1(shG * inv, a_n), EvalL1(shB * inv, a_n));
+			gi = a_omni ? float3(shR.w, shG.w, shB.w) * (inv * A0 * Y0) : float3(EvalL1(shR * inv, a_n), EvalL1(shG * inv, a_n), EvalL1(shB * inv, a_n));
 		}
 		return gi;
 	}

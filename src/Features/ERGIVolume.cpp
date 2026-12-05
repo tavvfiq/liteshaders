@@ -4,6 +4,8 @@
 // t24-t29 (static R, G, B, then moving-light R, G, B) and b13 GI* (LiteShaders/LiteParams.hlsli, offset 368).
 // Why: vanilla ambient is one flat colour per cell; the volume gives torch-lit rooms and sunlit ground their bounce.
 // Concept from Elden Ring GXGiVolume (L1 SH, toroidal scroll, time-sliced update); no ER code.
+// Phase 2 (0.32.0): the sun bounce takes the ground's real colour from a top-down map gathered off the G-buffer after
+// the deferred composite (GatherGround, LiteShaders/ERGI/ERGIGroundCS.hlsl); Particle / lit Effect read the volume.
 // Off by default. Python reference of the CPU logic: tools/test_er_gi_math.py (same names).
 #include "Features/ERGIVolume.h"
 #include "Features/LightLimitFixGI.h"
@@ -114,6 +116,25 @@ namespace
 		return v;
 	}
 
+	// phase 2 ground colour map: 128 x 128 RGBA16F, rgb = seen albedo x a, a = seen share (ERGIGroundCS.hlsl)
+	struct GroundMap
+	{
+		ComPtr<ID3D11Texture2D>           res;
+		ComPtr<ID3D11ShaderResourceView>  srv;
+		ComPtr<ID3D11UnorderedAccessView> uav;
+	};
+
+	GroundMap MakeGroundMap()
+	{
+		GroundMap m;
+		const D3D11_TEXTURE2D_DESC desc{ 128, 128, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT,
+			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, 0, 0 };
+		if (FAILED(D3D::device->CreateTexture2D(&desc, nullptr, &m.res)) || FAILED(D3D::device->CreateShaderResourceView(m.res.Get(), nullptr, &m.srv)) ||
+			FAILED(D3D::device->CreateUnorderedAccessView(m.res.Get(), nullptr, &m.uav)))
+			throw std::runtime_error("ER GI ground colour map creation failed");
+		return m;
+	}
+
 	// ---- injection inputs (LiteShaders/ERGI/ERGIInjectCS.hlsl; same layouts) ----
 	constexpr std::uint32_t kMaxStaticLights = 256;
 	constexpr std::uint32_t kFlagLightning = 1u << 5;  // LightLimitFix/Common.hlsli LightFlags
@@ -150,9 +171,20 @@ namespace
 		std::uint32_t counts[4];     // lights, rooms, rooms verified, local shadow cache bound
 		float         cornerWS[4];   // min corner world position (GetLocalShadow eye), w terms (1 point, 2 sun)
 		float         cornerMS[4];   // min corner minus the eye (zenith lookups), w sun bounce
-		float         sunAlbedo[4];  // rgb ground albedo
+		float         sunAlbedo[4];  // rgb ground albedo (the constant setting)
+		std::int32_t  mapOrigin[4];  // xy ground colour map min column, z 1 = the map holds this place
 	};
-	static_assert(sizeof(InjectCB) == 112);
+	static_assert(sizeof(InjectCB) == 128);
+
+	// ground colour gather (LiteShaders/ERGI/ERGIGroundCS.hlsl GroundCB)
+	constexpr int kGroundDims = 128;  // = the static volume's XY: one texel per 32-unit column
+	struct alignas(16) GroundCB
+	{
+		std::int32_t mapOrigin[4];  // xy min column this gather writes, z 1 = cleared, w frame
+		std::int32_t oldOrigin[4];  // xy min column the last gather wrote
+		float        cornerMS[4];   // xy map min corner minus the eye, z cell size
+	};
+	static_assert(sizeof(GroundCB) == 48);
 
 	// tools/test_er_gi_rooms.py select_static_lights: not disabled / lightning / moving, fade > 0, sphere touching the
 	// volume box; brightest (luminance(color x fade) x radius^2) first, at most 256. Returns the number dropped.
@@ -265,6 +297,7 @@ public:
 		float ambientReplace = 0.0f;
 		int   updateSlices = 8;
 		int   debugView = 0;  // 0 off, 1 GI only, 2 point only, 3 sun only, 4 volume slice
+		bool  groundFromScreen = true;  // phase 2: sun bounce colour from the ground the camera saw (needs Deferred)
 	} settings;
 
 	void LoadSettings(const nlohmann::json& a_j) override
@@ -281,6 +314,7 @@ public:
 		s.ambientReplace = a_j.value("ambientReplace", s.ambientReplace);
 		s.updateSlices = a_j.value("updateSlices", s.updateSlices);
 		s.debugView = a_j.value("debugView", s.debugView);
+		s.groundFromScreen = a_j.value("groundFromScreen", s.groundFromScreen);
 	}
 
 	void SaveSettings(nlohmann::json& a_j) const override
@@ -294,6 +328,7 @@ public:
 		a_j["ambientReplace"] = s.ambientReplace;
 		a_j["updateSlices"] = s.updateSlices;
 		a_j["debugView"] = s.debugView;
+		a_j["groundFromScreen"] = s.groundFromScreen;
 	}
 
 	// tools/test_er_gi_math.py sanitize: NaN / inf keep the default, everything else is clamped
@@ -335,7 +370,10 @@ public:
 		changed |= ImGui::SliderFloat("Point light bounce", &s.pointBounce, 0.0f, 4.0f, "%.2f");
 		changed |= ImGui::SliderFloat("Bounce ambient share", &s.ambientShare, 0.0f, 1.0f, "%.2f");
 		changed |= ImGui::SliderFloat("Sun bounce", &s.sunBounce, 0.0f, 4.0f, "%.2f");
-		changed |= ImGui::ColorEdit3("Ground albedo", s.groundAlbedo);
+		changed |= ImGui::Checkbox("Ground colour from the screen", &s.groundFromScreen);
+		ImGui::SameLine();
+		ImGui::TextDisabled("(%s)", GroundStatus().c_str());
+		changed |= ImGui::ColorEdit3(s.groundFromScreen ? "Ground albedo (where unseen)" : "Ground albedo", s.groundAlbedo);
 		changed |= ImGui::SliderFloat("Ambient replace", &s.ambientReplace, 0.0f, 1.0f, "%.2f");
 		changed |= ImGui::SliderInt("Update slices per frame", &s.updateSlices, 1, 64);
 		static constexpr const char* kViews[] = { "Off", "GI only", "Point only", "Sun only", "Volume slice" };
@@ -354,10 +392,10 @@ public:
 		PushParams(false);
 		const auto& s = settings;
 		logger::info("[{}] setup: static {}x{}x{} @ {:.0f} units ({} MB), moving {}x{}x{} @ {:.0f} units ({} MB); strength {:.2f} point {:.2f} "
-					 "ambient share {:.2f} sun {:.2f} albedo {:.2f},{:.2f},{:.2f} ambient replace {:.2f} slices {} debug view {}",
+					 "ambient share {:.2f} sun {:.2f} albedo {:.2f},{:.2f},{:.2f} ambient replace {:.2f} slices {} debug view {} ground from screen {}",
 			Id(), kDims[0], kDims[1], kDims[2], kCell, 3 * kDims[0] * kDims[1] * kDims[2] * 8 / (1024 * 1024), kDynDims[0], kDynDims[1], kDynDims[2],
 			kDynCell, 3 * kDynDims[0] * kDynDims[1] * kDynDims[2] * 8 / (1024 * 1024), s.strength, s.pointBounce, s.ambientShare, s.sunBounce,
-			s.groundAlbedo[0], s.groundAlbedo[1], s.groundAlbedo[2], s.ambientReplace, s.updateSlices, s.debugView);
+			s.groundAlbedo[0], s.groundAlbedo[1], s.groundAlbedo[2], s.ambientReplace, s.updateSlices, s.debugView, s.groundFromScreen);
 	}
 
 	void ResetHistory() override { clearPending = true; }
@@ -376,6 +414,8 @@ public:
 			BindZero();
 			statics = {};
 			movings = {};
+			ground = {};
+			mapValid = false;
 			originValid = false;
 			clearPending = true;
 			SetStatus("off");
@@ -396,6 +436,50 @@ public:
 
 	bool Active() const { return enabled && !failed && lastRunFrame == frame; }
 
+	// Phase 2: gathers the colour of the ground the camera shows into the ground map (LiteShaders/ERGI/ERGIGroundCS.hlsl).
+	// Called by the deferred composite right after its dispatch (src/Deferred.cpp): this frame's ALBEDO and depth. The
+	// sun bounce reads the map next frame. Only when this frame's Prepass ran with the sun input and the setting is on.
+	void GatherGround(ID3D11ShaderResourceView* a_albedo, ID3D11ShaderResourceView* a_depth)
+	{
+		if (!settings.groundFromScreen || lastRunFrame != frame || !(inputBits & kInputSun) || !groundCS || !ground.uav || !a_albedo || !a_depth)
+			return;
+		const Int3 next = OriginCell(eyeWS, kDims, kCell);
+		const bool cleared = mapClearPending || !mapValid || NeedsClear(mapOrigin, next, kDims);
+		const auto corner = Corner(next, kCell);
+		GroundCB   cb{};
+		cb.mapOrigin[0] = next[0];
+		cb.mapOrigin[1] = next[1];
+		cb.mapOrigin[2] = cleared ? 1 : 0;
+		cb.mapOrigin[3] = static_cast<std::int32_t>(frame);
+		cb.oldOrigin[0] = mapOrigin[0];
+		cb.oldOrigin[1] = mapOrigin[1];
+		cb.cornerMS[0] = static_cast<float>(corner[0] - eyeWS[0]);
+		cb.cornerMS[1] = static_cast<float>(corner[1] - eyeWS[1]);
+		cb.cornerMS[2] = kCell;
+		groundCB.Update(D3D::context, cb);
+
+		PerfOverlay::Scope scope("World", "ER GI ground colour");
+		auto*              c = D3D::context;
+		D3D::StateBackup   backup;
+		SharedData::BindForCompute();  // b4-b6 (Skylighting zenith, BufferDim) + b12 (CameraViewProj)
+		ID3D11ShaderResourceView* srvs[3]{ a_albedo, a_depth, Skylighting_CompositeSRVs()[2] };
+		c->CSSetShaderResources(0, 3, srvs);
+		ID3D11Buffer* cbs[1]{ groundCB.buffer.Get() };
+		c->CSSetConstantBuffers(0, 1, cbs);
+		ID3D11UnorderedAccessView* uav = ground.uav.Get();
+		c->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+		c->CSSetShader(groundCS.Get(), nullptr, 0);
+		c->Dispatch(kGroundDims / 8, kGroundDims / 8, 1);  // numthreads(8, 8, 1)
+		ID3D11UnorderedAccessView* nullUav = nullptr;
+		c->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+
+		mapOrigin = next;
+		mapValid = true;
+		mapClearPending = false;
+		++gathers;
+		lastGatherFrame = frame;
+	}
+
 	std::vector<std::string> DebugLines() const
 	{
 		std::vector<std::string> out;
@@ -406,6 +490,7 @@ public:
 		out.push_back(std::format("  LLF lights {}, static injected {} dropped {}, moving injected {} dropped {}; rooms {} ({}), rooms dropped {}",
 			LLFGI::Lights().size(), lightsInjected, lightsDropped, dynInjected, dynDropped, LLFGI::Rooms().size(),
 			LLFGI::RoomsVerified() ? "verified" : "unverified", LLFGI::RoomsDropped()));
+		out.push_back(std::format("  ground colour map: {}", GroundStatus()));
 		return out;
 	}
 
@@ -454,6 +539,10 @@ private:
 		eyeMod = EyeMod(eye, kDims, kCell);
 		dynEyeMod = EyeMod(eye, kDynDims, kDynCell);
 
+		if (clearPending) {  // a new place / teleport / term switch: the map's colours belong to the old one
+			mapClearPending = true;
+			mapValid = false;
+		}
 		{
 			PerfOverlay::Scope scope("World", "ER GI Volume");
 			BindZero();  // the volumes are UAVs below; the PS slots get them back after the passes
@@ -524,6 +613,9 @@ private:
 			cb.sunAlbedo[i] = settings.groundAlbedo[i];
 		}
 		cb.cornerMS[3] = settings.sunBounce;
+		cb.mapOrigin[0] = mapOrigin[0];
+		cb.mapOrigin[1] = mapOrigin[1];
+		cb.mapOrigin[2] = mapValid && settings.groundFromScreen ? 1 : 0;
 		cb.cornerWS[3] = static_cast<float>(Terms());
 		return cb;
 	}
@@ -570,8 +662,9 @@ private:
 		ID3D11SamplerState* linear = PostProcess::LinearClamp();
 		c->CSSetSamplers(0, 1, &linear);
 		if (a_sun) {  // LS_ERGI_SUN: zenith height map t2, sun cascades t3 + t98, comparison sampler s1
-			ID3D11ShaderResourceView* sunSrvs[2]{ Skylighting_CompositeSRVs()[2], ShadowCapture::ShadowMap() };
-			c->CSSetShaderResources(2, 2, sunSrvs);
+			// t4 ground colour map (unread unless mapOrigin.z: GroundAlbedoAt falls back to the constant)
+			ID3D11ShaderResourceView* sunSrvs[3]{ Skylighting_CompositeSRVs()[2], ShadowCapture::ShadowMap(), ground.srv.Get() };
+			c->CSSetShaderResources(2, 3, sunSrvs);
 			ID3D11ShaderResourceView* lightData = ShadowCapture::LightData();
 			c->CSSetShaderResources(ShadowCapture::kLightDataSlot, 1, &lightData);
 			ID3D11SamplerState* cmp = shadowCmp.Get();
@@ -603,6 +696,18 @@ private:
 		if (!ShadowCapture::ShadowMap() || !ShadowCapture::LightData())
 			return "no sun shadow capture this frame";
 		return nullptr;
+	}
+
+	// menu / gi query line for the ground colour map
+	std::string GroundStatus() const
+	{
+		if (!settings.groundFromScreen)
+			return "off: the sun bounce uses the ground albedo setting";
+		if (gathers && frame - lastGatherFrame <= 1)  // the menu and the query may read it after the frame counter moved on
+			return std::format("filling (gathers {}, origin column {},{})", gathers, mapOrigin[0], mapOrigin[1]);
+		if (mapValid)
+			return std::format("held, not filled this frame (gathers {}); needs Deferred and the sun bounce", gathers);
+		return "empty: needs Deferred and the sun bounce (the setting fills the unseen ground)";
 	}
 
 	void SetStatus(const char* a_status)
@@ -668,9 +773,10 @@ private:
 			injectCS = PostProcess::CompileCS("ERGI\\ERGIInjectCS.hlsl", base);
 			injectSunCS = PostProcess::CompileCS("ERGI\\ERGIInjectCS.hlsl", sunDefines);
 			dynamicCS = PostProcess::CompileCS("ERGI\\ERGIDynamicCS.hlsl", base);
+			groundCS = PostProcess::CompileCS("ERGI\\ERGIGroundCS.hlsl", base);
 		}
-		if (!injectCS || !injectSunCS || !dynamicCS)
-			throw std::runtime_error("ERGIInjectCS / ERGIDynamicCS failed to compile (see the shader compiler log lines)");
+		if (!injectCS || !injectSunCS || !dynamicCS || !groundCS)
+			throw std::runtime_error("ERGIInjectCS / ERGIDynamicCS / ERGIGroundCS failed to compile (see the shader compiler log lines)");
 		if (!shadowCmp) {  // as ERVolumetricFog: outside the cascade = lit
 			D3D11_SAMPLER_DESC sd{};
 			sd.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -695,6 +801,9 @@ private:
 			v = MakeVolume(kDims);
 		for (auto& v : movings)
 			v = MakeVolume(kDynDims);
+		ground = MakeGroundMap();
+		groundCB.Create(D3D::device);
+		mapValid = false;
 		clearPending = true;
 		originValid = false;
 		logger::info("[{}] volumes created", Id());
@@ -704,7 +813,13 @@ private:
 	ComPtr<ID3D11ShaderResourceView> zero;
 	DynamicStructured                lightBuffer, dynLightBuffer, roomBuffer;
 	PostProcess::ConstantBuffer<InjectCB> staticCB, dynamicCB;  // one each: both passes run in one frame
-	ComPtr<ID3D11ComputeShader>      injectCS, injectSunCS, dynamicCS;
+	ComPtr<ID3D11ComputeShader>      injectCS, injectSunCS, dynamicCS, groundCS;
+	GroundMap                        ground;
+	PostProcess::ConstantBuffer<GroundCB> groundCB;
+	Int3                             mapOrigin{};
+	bool                             mapValid = false, mapClearPending = true;
+	std::uint64_t                    gathers = 0;
+	std::uint32_t                    lastGatherFrame = ~0u;
 	ComPtr<ID3D11SamplerState>       shadowCmp;
 	const char*                      sunWhy = "waiting for the first world frame";
 	double                           eyeWS[3]{};
@@ -739,4 +854,12 @@ namespace ERGIVolume
 		return f.enabled && !f.failed;
 	}
 	std::vector<std::string> DebugLines() { return Feature::Registrar<ERGIVolumeFeature>::instance.DebugLines(); }
+}
+
+// src/Deferred.cpp Composite, after its dispatch (phase 2 ground colour)
+void ERGIVolume_GatherGround(ID3D11ShaderResourceView* a_albedo, ID3D11ShaderResourceView* a_depth)
+{
+	auto& f = Feature::Registrar<ERGIVolumeFeature>::instance;
+	if (f.enabled && !f.failed)
+		f.GatherGround(a_albedo, a_depth);
 }

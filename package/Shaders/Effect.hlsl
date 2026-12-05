@@ -500,6 +500,10 @@ cbuffer PerGeometry : register(b2)
 #		include "LiteShaders/ERFog/ERFogParticle.hlsli"
 #	endif
 
+#	if defined(LS_ER_GI)
+#		include "LiteShaders/ERGI/ERGIApply.hlsli"
+#	endif
+
 #	if defined(LIGHTING)
 float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPosition, inout float shadowVariance)
 {
@@ -562,6 +566,13 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 		}
 		ambientColor = ColorManagement::SceneColor::ScaleByLinear(ambientColor, skylightingDiffuse);
 	}
+#		endif
+
+#		if defined(LS_ER_GI)
+	// ER GI Volume: the bounce around the effect, non-directional (ER lights effects from its GI volume), in the effect
+	// light scale its point lights use; joins the ambient before the light rig splits it
+	const float3 lsGI = LsERGIApply::ApplyOmni(ambientColor, worldPosition, Color::EffectLightingScale);
+	ambientColor += lsGI;
 #		endif
 
 #		if defined(LS_ER_RIG)

@@ -184,6 +184,40 @@ cells). The moving-light pass and the room mask are not cut.
    grid and march it during point injection, cutting through-wall leaks in kit interiors and dungeons.
 4. Remove CS SSGI after ER GI is confirmed.
 
+## Phase 2 (0.32.0; user 2026-12-05: ground colour + particles / effects, DistantTree skipped)
+
+### Ground colour map (Claude's call: gather, not splat)
+
+- `Texture2D` RGBA16F 128 x 128, one texel per 32-unit world column, toroidal like the static volume's XY
+  (`texel = world cell mod 128`). `rgb` = moving average of linear ground albedo already multiplied by `a`,
+  `a` = moving average of "seen" (0 never seen, 1 always seen). Read: `albedo = rgb + GroundAlbedo x (1 - a)`, so a
+  never-seen column is the constant setting and a seen one is the real colour, with no hard switch.
+- Filled by `LiteShaders/ERGI/ERGIGroundCS.hlsl`, one thread per texel, run from the deferred composite
+  (`Deferred.cpp` Composite, right after its dispatch: this frame's ALBEDO and finished depth). Per texel: the world
+  column from the map origin (exposed / cleared texels zeroed first, the inject pass's rule); 4 points jittered inside
+  the column per frame; the top surface height from the Skylighting zenith map (the same `GroundHeight` the sun bounce
+  uses, moved to `ERGIGround.hlsli`); projected with `CameraViewProj` into the screen (the composite's uv mapping
+  inverted); the pixel's own position rebuilt from depth; the point counts as seen when the two are within
+  `48 + 0.02 x distance` units and the albedo is not black (unwritten). Mean of the seen points blended in at 0.1.
+- Gather instead of a splat: one thread per map texel (16K) and no atomics; a splat from every screen pixel would hit
+  the same few cells near the camera thousands of times per frame.
+- Runs only when ER GI ran this frame with the sun input, the deferred composite ran, and the setting
+  `GroundFromScreen` (default on) is on. Off, or Deferred off: the sun bounce reads the constant (map bound as zero,
+  `MapOrigin.z = 0`).
+- The sun inject pass reads it at t4 for each ground sample whose column lies inside the map (its own origin in the
+  constant buffer, `MapOrigin`), the constant otherwise.
+- Cleared with the volume (new interior / worldspace, teleport, debug-term switch).
+
+### Particles and effects (ER reads the volume everywhere)
+
+- `Particle.hlsl` (weather particles) and lit `Effect.hlsl` (smoke, dust, lit magic) under `LS_ER_GI`
+  (tools/patches/94-er-gi-particles.patch): `LsERGIApply::ApplyOmni` samples the static + moving volumes without a
+  normal (plain trilinear, no tangent weight) and returns the non-directional part (L0 irradiance), added to the
+  ambient before the ER light rig splits it; "ambient replace" applies as on surfaces. Effect scales it by
+  `Color::EffectLightingScale` like its point lights; Particle adds it as is (its ambient carries no light multiplier).
+  Same gates as surfaces (main world, not reflections, not first person). Slots t24-t29 are free there (DECISIONS 76).
+- DistantTree: skipped (user). LOD trees sit mostly beyond the volume's 2048-unit half extent, where it fades to 0.
+
 ## Validation
 
 - `compile_test.py`: new CS passes (inject / sun / clear) and the composite + Lighting + RunGrass sets with `LS_ER_GI`,

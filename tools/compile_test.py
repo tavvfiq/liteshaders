@@ -461,6 +461,11 @@ CASES["Lighting.hlsl"] += [s + GI for s in (
 CASES["RunGrass.hlsl"] += [s + GI for s in (
     ["DO_ALPHA_TEST"], ["DO_ALPHA_TEST", "LS_ER_GRASS_WIND", "LS_ER_GRASS_LIGHT"] + ERAO + RIG + SKY + IBLF, ["GRASS_LIGHTING"] + ERAO,
     PBRG + ERAO + SKY, ["DO_ALPHA_TEST"] + ALLF, ["RENDER_DEPTH"])]
+# phase 2 (patch 94): particles and lit effects read the volume's L0 (LsERGIApply::ApplyOmni); unlit sets compile it out
+CASES["Effect.hlsl"] += [s + GI for s in (
+    ["NORMALS", "BINORMAL_TANGENT", "TEXCOORD", "TEXTURE", "LIGHTING"], ["NORMALS", "BINORMAL_TANGENT", "TEXCOORD", "TEXTURE", "LIGHTING", "LS_ER_FOG"] + RIG + SKY + IBLF,
+    ["NORMALS", "BINORMAL_TANGENT", "TEXCOORD", "TEXTURE", "LIGHTING"] + DEF + LLF, ["VC", "TEXCOORD", "TEXTURE", "PARTICLES", "SOFT"] + RIG)]
+CASES["Particle.hlsl"] += [s + GI for s in ([], ["ENVCUBE", "SNOW"] + RIG, ["ENVCUBE", "RAIN"], SKY + IBLF + RIG + ["LS_ER_FOG"], WEATHER)]
 
 # Dynamic Cubemaps (src/Features/DynamicCubemaps.cpp, Bottled core: DYNAMIC_CUBEMAPS on every replaced class, on by
 # default): forward and DEFERRED Lighting (DEFERRED drops patch 81's fold and writes REFLECTANCE), the other classes
@@ -515,6 +520,7 @@ CS_CASES = {
     # ERGIVolume.cpp: COMPUTESHADER, ENABLE_LL under Linear Lighting, LS_ERGI_SUN for the exterior static pass
     "LiteShaders/ERGI/ERGIInjectCS.hlsl": [["COMPUTESHADER"] + l + s for l in ([], ["ENABLE_LL"]) for s in ([], ["LS_ERGI_SUN"])],
     "LiteShaders/ERGI/ERGIDynamicCS.hlsl": [["COMPUTESHADER"] + l for l in ([], ["ENABLE_LL"])],
+    "LiteShaders/ERGI/ERGIGroundCS.hlsl": [["COMPUTESHADER"] + l for l in ([], ["ENABLE_LL"])],  # phase 2 ground colour
     "LightLimitFix/ClusterBuildingCS.hlsl": [[]],  # LightLimitFix.cpp, no defines
     "LiteShaders/DLSS/DLSSEncodeCS.hlsl": [[]],  # DLSS.cpp reactive mask, no defines
     "LiteShaders/FrameGen/FGDepthCS.hlsl": [[]],  # FrameGeneration.cpp depth input (raw engine depth -> R32F), no defines

@@ -1,0 +1,58 @@
+diff --git a/Particle.hlsl b/Particle.hlsl
+index 4760e77..5f2f261 100644
+--- a/Particle.hlsl
++++ b/Particle.hlsl
+@@ -299,6 +299,10 @@ cbuffer PerGeometry : register(b2)
+ #	include "Common/Permutation.hlsli"
+ #	include "Common/ShadowSampling.hlsli"
+ 
++#	if defined(LS_ER_GI)
++#		include "LiteShaders/ERGI/ERGIApply.hlsli"
++#	endif
++
+ #	if defined(IBL)
+ #		include "IBL/IBL.hlsli"
+ #	endif
+@@ -586,6 +590,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	}
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++	// ER GI Volume: the bounce around the particle, non-directional (ER lights particles from its GI volume); joins the
++	// ambient before the light rig splits it. Particle ambient carries no light multiplier, so the bounce adds as is.
++	const float3 lsGI = LsERGIApply::ApplyOmni(ambientColor, positionWS.xyz, 1.0);
++	ambientColor += lsGI;
++#	endif
++
+ #	if defined(LS_ER_RIG)
+ 	// ER light rig on weather particles (snow, dust): key / opposite through a forward-scattering phase + fills
+ 	if (Permutation::ExtraShaderDescriptor & (Permutation::ExtraFlags::InWorld | Permutation::ExtraFlags::InReflection))
+diff --git a/Effect.hlsl b/Effect.hlsl
+index 1f7f5fd..6af1e90 100644
+--- a/Effect.hlsl
++++ b/Effect.hlsl
+@@ -500,6 +500,10 @@ cbuffer PerGeometry : register(b2)
+ #		include "LiteShaders/ERFog/ERFogParticle.hlsli"
+ #	endif
+ 
++#	if defined(LS_ER_GI)
++#		include "LiteShaders/ERGI/ERGIApply.hlsli"
++#	endif
++
+ #	if defined(LIGHTING)
+ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPosition, inout float shadowVariance)
+ {
+@@ -564,6 +568,13 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
+ 	}
+ #		endif
+ 
++#		if defined(LS_ER_GI)
++	// ER GI Volume: the bounce around the effect, non-directional (ER lights effects from its GI volume), in the effect
++	// light scale its point lights use; joins the ambient before the light rig splits it
++	const float3 lsGI = LsERGIApply::ApplyOmni(ambientColor, worldPosition, Color::EffectLightingScale);
++	ambientColor += lsGI;
++#		endif
++
+ #		if defined(LS_ER_RIG)
+ 	// ER light rig on lit effects: key / opposite through a forward-scattering phase, sky / ground fills (menus: vanilla)
+ 	if (inWorld || (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
