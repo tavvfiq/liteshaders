@@ -16,6 +16,7 @@
 #include "D3D.h"
 #include "Feature.h"
 #include "Hook.h"
+#include "PostProcess.h"
 #include "ShaderCompiler.h"
 #include "SharedData.h"
 
@@ -202,8 +203,7 @@ public:
 	// created after InitD3D) ----
 	void SetupResources() override
 	{
-		if (!CompileCS())
-			throw std::runtime_error("Skylighting/UpdateProbesCS.hlsl failed to compile, see the log");
+		PollShaders();  // review LIGHT-1: queued on the pool; a failure throws from Prepass (-> Fail)
 	}
 
 	// ---- hooks: every call site verified (E8) before anything is written ----
@@ -229,6 +229,8 @@ public:
 	// ---- per frame: reset after a load screen (CS MenuOpenCloseEventHandler) or while disabled ----
 	void FrameBoundary() override
 	{
+		if (enabled)
+			PollShaders();
 		const bool loading = MenuOpen(RE::LoadingMenu::MENU_NAME);
 		if ((wasLoading && !loading) || !enabled)
 			queuedReset = true;
@@ -250,8 +252,18 @@ public:
 		if (MenuOpen(RE::MapMenu::MENU_NAME) || !Exterior())
 			return;
 
-		if (ShaderCompiler::Generation() != csGeneration)
-			CompileCS();  // hot reload; keeps the previous shader if the edit does not compile
+		switch (PollShaders()) {  // hot reload keeps the previous shader while compiling or if the edit does not compile
+		case PostProcess::AsyncComputeSet::State::kFailed:
+			if (shaders.empty())
+				throw std::runtime_error("Skylighting/UpdateProbesCS.hlsl failed to compile, see the log");
+			break;
+		case PostProcess::AsyncComputeSet::State::kCompiling:
+			if (shaders.empty())
+				return;  // first compile still running: no probe update yet
+			break;
+		default:
+			break;
+		}
 
 		auto* c = D3D::context;
 		ID3D11ShaderResourceView*  srvs[5] = { occlusion.srv.Get(), nullptr, nullptr, nullptr, zenith.srv.Get() };
@@ -262,7 +274,7 @@ public:
 		ID3D11ShaderResourceView* nullPs[4]{};  // PS t50-t53 read these textures; free them before the UAV write
 		c->PSSetShaderResources(50, 4, nullPs);
 		c->CSSetUnorderedAccessViews(0, 5, uavs, nullptr);
-		c->CSSetShader(updateProbesCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[0].Get(), nullptr, 0);
 		c->Dispatch((kDims[0] + 7) / 8, (kDims[1] + 7) / 8, kDims[2]);
 		occlusionFresh = false;
 
@@ -380,18 +392,12 @@ public:
 	float        probeGridBottomZ = -FLT_MAX;  // world height of the grid's bottom layer
 
 private:
-	bool CompileCS()
+	// UpdateProbesCS on the pool (review LIGHT-1); the variant: the shader-file generation
+	PostProcess::AsyncComputeSet::State PollShaders()
 	{
-		csGeneration = ShaderCompiler::Generation();
-		ComPtr<ID3D11ComputeShader> cs;
-		if (auto code = ShaderCompiler::Compile({ "Data\\Shaders\\Skylighting\\UpdateProbesCS.hlsl", "main", "cs_5_0", { { "LS_SKYLIGHTING_NO_SHADOW_VIS", "1" } } }))
-			D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
-		if (!cs) {
-			logger::error("[{}] UpdateProbesCS compile failed", Id());
-			return false;
-		}
-		updateProbesCS = std::move(cs);
-		return true;
+		return compileSet.Poll(ShaderCompiler::Generation(), [] {
+			return std::vector<ShaderCompiler::Request>{ { "Data\\Shaders\\Skylighting\\UpdateProbesCS.hlsl", "main", "cs_5_0", { { "LS_SKYLIGHTING_NO_SHADOW_VIS", "1" } } } };
+		}, shaders);
 	}
 
 	// occlusion/zenith depth (clones of the precipitation map), probe volumes, comparison sampler
@@ -553,8 +559,8 @@ private:
 	}
 
 	// ---- GPU ----
-	ComPtr<ID3D11ComputeShader> updateProbesCS;
-	std::uint32_t               csGeneration = 0;
+	PostProcess::AsyncComputeSet             compileSet;  // review LIGHT-1: compiled on the pool
+	std::vector<ComPtr<ID3D11ComputeShader>> shaders;     // [0] UpdateProbesCS
 	ComPtr<ID3D11SamplerState>  comparisonSampler;
 	Tex                         occlusion, zenith, probes, accumFrames, coverage;
 

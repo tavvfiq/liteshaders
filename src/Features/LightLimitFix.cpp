@@ -394,6 +394,8 @@ public:
 	void FrameBoundary() override
 	{
 		WriteFeatureData();
+		if (enabled)
+			PollShaders();  // review LIGHT-1: compile from the main menu on, not in the first world frame
 		if (!enabled) {
 			DropResources();
 			LLFLocalShadows::Release();  // Prepass (which releases it when disabled) no longer runs
@@ -424,7 +426,8 @@ public:
 
 	void Prepass() override
 	{
-		EnsureResources();  // throws -> Fail (drops LIGHT_LIMIT_FIX with a shader-cache clear)
+		if (!EnsureResources())  // throws -> Fail (drops LIGHT_LIMIT_FIX with a shader-cache clear)
+			return;              // cluster shaders still compiling (first load on a cold cache): no light list yet
 		UpdateEye();
 		LLFLocalShadows::Prepass(eyePosition);  // Bottled EarlyPrepass: this frame's shadow maps into the cache, before the light list
 		WriteFeatureData();  // this frame's ClusterSize (first frame after enable / resize would index with stale dims) + cache texel size
@@ -717,7 +720,7 @@ private:
 		c->CSSetConstantBuffers(0, 1, &cb);
 		ID3D11UnorderedAccessView* clusterUav = clusters.uav.Get();
 		c->CSSetUnorderedAccessViews(0, 1, &clusterUav, nullptr);
-		c->CSSetShader(buildCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[kBuild].Get(), nullptr, 0);
 		c->Dispatch((clusterSize[0] * clusterSize[1] * clusterSize[2] + 63) / 64, 1, 1);
 		ID3D11UnorderedAccessView* nullUav = nullptr;
 		c->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
@@ -734,7 +737,7 @@ private:
 		c->CSSetShaderResources(0, 2, srvs);
 		ID3D11UnorderedAccessView* uavs[] = { lightIndexCounter.uav.Get(), lightIndexList.uav.Get(), lightGrid.uav.Get() };
 		c->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
-		c->CSSetShader(cullCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[kCull].Get(), nullptr, 0);
 		c->Dispatch((clusterSize[0] + 15) / 16, (clusterSize[1] + 15) / 16, (clusterSize[2] + 3) / 4);
 
 		ID3D11ShaderResourceView*  nullSrvs[2]{};
@@ -746,7 +749,7 @@ private:
 		c->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
 	}
 
-	void EnsureResources()
+	bool EnsureResources()
 	{
 		auto* gs = RE::BSGraphics::State::GetSingleton();
 		const std::uint32_t w = gs && gs->screenWidth ? gs->screenWidth : D3D::width;
@@ -771,24 +774,27 @@ private:
 			strictCB.Create(D3D::device);
 		if (!buildCB.Get() || !cullCB.Get() || !strictCB.Get())
 			throw std::runtime_error("constant buffer creation failed");
-		if (ShaderCompiler::Generation() != compiledGeneration) {
-			compiledGeneration = ShaderCompiler::Generation();
-			buildCS = Compile("ClusterBuildingCS.hlsl");
-			cullCS = Compile("ClusterCullingCS.hlsl");
+		switch (PollShaders()) {
+		case PostProcess::AsyncComputeSet::State::kFailed:
+			if (shaders.empty())
+				throw std::runtime_error("cluster compute shaders failed to compile (see log)");
+			break;  // hot reload with a broken edit: the previous set stays
+		case PostProcess::AsyncComputeSet::State::kCompiling:
+			return !shaders.empty();  // hot reload: the previous set meanwhile
+		default:
+			break;
 		}
-		if (!buildCS || !cullCS)
-			throw std::runtime_error("cluster compute shaders failed to compile (see log)");
+		return true;
 	}
 
-	ComPtr<ID3D11ComputeShader> Compile(const char* a_file)
+	// cluster build + cull, compiled on the pool (review LIGHT-1); the variant: the shader-file generation
+	PostProcess::AsyncComputeSet::State PollShaders()
 	{
-		ComPtr<ID3D11ComputeShader> cs;
-		const auto path = std::filesystem::path("Data") / "Shaders" / "LightLimitFix" / a_file;
-		if (auto code = ShaderCompiler::Compile({ path, "main", "cs_5_0", {} }))
-			D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
-		if (!cs)
-			logger::error("[{}] {} failed to compile", Id(), a_file);
-		return cs;
+		return compileSet.Poll(ShaderCompiler::Generation(), [] {
+			const auto dir = std::filesystem::path("Data") / "Shaders" / "LightLimitFix";
+			return std::vector<ShaderCompiler::Request>{ { dir / "ClusterBuildingCS.hlsl", "main", "cs_5_0", {} },
+				{ dir / "ClusterCullingCS.hlsl", "main", "cs_5_0", {} } };
+		}, shaders);
 	}
 
 	void DropResources()
@@ -816,8 +822,13 @@ private:
 	PostProcess::ConstantBuffer<LightBuildingCB> buildCB;
 	PostProcess::ConstantBuffer<LightCullingCB>  cullCB;
 	PostProcess::ConstantBuffer<StrictLightDataCB> strictCB;
-	ComPtr<ID3D11ComputeShader>                  buildCS, cullCS;
-	std::uint32_t                                compiledGeneration = ~0u;
+	enum : std::size_t
+	{
+		kBuild,
+		kCull
+	};
+	PostProcess::AsyncComputeSet             compileSet;  // review LIGHT-1: compiled on the pool
+	std::vector<ComPtr<ID3D11ComputeShader>> shaders;     // kBuild, kCull
 	std::uint32_t                                clusterSize[3]{};
 	std::uint32_t                                lightCount = 0;
 	struct Counts

@@ -131,8 +131,7 @@ public:
 	// ---- GPU lifetime: compute shader + 3x1 RGBA16F sky SH target (zero until the first dispatch) ----
 	void SetupResources() override
 	{
-		if (!CompileCS())
-			throw std::runtime_error("IBL/DiffuseIBLCS.hlsl failed to compile, see the log");
+		PollShaders();  // review LIGHT-1: queued on the pool; a failure throws from Prepass (-> Fail)
 		if (skyIBL.uav)
 			return;
 		const D3D11_TEXTURE2D_DESC desc{ 3, 1, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT,
@@ -149,6 +148,8 @@ public:
 	// ---- b6 every frame: EnableIBL follows the feature and the scene (CS GetCommonBufferData) ----
 	void FrameBoundary() override
 	{
+		if (enabled)
+			PollShaders();
 		const auto& s = settings;
 		IBLCB cb{};
 		cb.EnableIBL = enabled && !SceneDisabled();
@@ -179,8 +180,18 @@ public:
 		ID3D11SamplerState* sampler = PostProcess::LinearClamp();
 		if (!cubemap || !sampler || !skyIBL.uav)
 			return;
-		if (ShaderCompiler::Generation() != csGeneration)
-			CompileCS();  // hot reload; keeps the previous shader if the edit does not compile
+		switch (PollShaders()) {  // hot reload keeps the previous shader while compiling or if the edit does not compile
+		case PostProcess::AsyncComputeSet::State::kFailed:
+			if (shaders.empty())
+				throw std::runtime_error("IBL/DiffuseIBLCS.hlsl failed to compile, see the log");
+			break;
+		case PostProcess::AsyncComputeSet::State::kCompiling:
+			if (shaders.empty())
+				return;  // first compile still running: the sky SH target stays zero (as before the first dispatch)
+			break;
+		default:
+			break;
+		}
 
 		auto* c = D3D::context;
 		ID3D11ShaderResourceView* ps[2] = {};
@@ -189,7 +200,7 @@ public:
 		c->CSSetSamplers(0, 1, &sampler);
 		c->CSSetShaderResources(0, 1, &cubemap);
 		c->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		c->CSSetShader(diffuseIBLCS.Get(), nullptr, 0);
+		c->CSSetShader(shaders[0].Get(), nullptr, 0);
 		c->Dispatch(1, 1, 1);
 
 		ID3D11ShaderResourceView*  noSrv = nullptr;
@@ -217,18 +228,12 @@ private:
 		return (settings.disableInLoadingScreen && loading) || (settings.disableInWorldMap && MenuOpen(RE::MapMenu::MENU_NAME));
 	}
 
-	bool CompileCS()
+	// DiffuseIBLCS on the pool (review LIGHT-1); the variant: the shader-file generation
+	PostProcess::AsyncComputeSet::State PollShaders()
 	{
-		csGeneration = ShaderCompiler::Generation();
-		ComPtr<ID3D11ComputeShader> cs;
-		if (auto code = ShaderCompiler::Compile({ "Data\\Shaders\\IBL\\DiffuseIBLCS.hlsl", "main", "cs_5_0", {} }))
-			D3D::device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs);
-		if (!cs) {
-			logger::error("[{}] DiffuseIBLCS compile failed", Id());
-			return false;
-		}
-		diffuseIBLCS = std::move(cs);
-		return true;
+		return compileSet.Poll(ShaderCompiler::Generation(), [] {
+			return std::vector<ShaderCompiler::Request>{ { "Data\\Shaders\\IBL\\DiffuseIBLCS.hlsl", "main", "cs_5_0", {} } };
+		}, shaders);
 	}
 
 	struct
@@ -236,8 +241,8 @@ private:
 		ComPtr<ID3D11ShaderResourceView>  srv;
 		ComPtr<ID3D11UnorderedAccessView> uav;
 	} skyIBL;
-	ComPtr<ID3D11ComputeShader> diffuseIBLCS;
-	std::uint32_t               csGeneration = 0;
+	PostProcess::AsyncComputeSet             compileSet;  // review LIGHT-1: compiled on the pool
+	std::vector<ComPtr<ID3D11ComputeShader>> shaders;     // [0] DiffuseIBLCS
 };
 
 static Feature::Registrar<IBL> reg;
