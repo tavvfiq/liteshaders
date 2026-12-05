@@ -1019,3 +1019,6 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   both water targets RGBA16F; kWATER_1 / kWATER_2 at post hold premultiplied coverage (alpha 0..1 on exactly the water
   surface, 49.6% of the frame, 0 elsewhere: the clear works; on 0.30.5 both were all zero). runtime-evidenced; visual
   check (turning, 1st / 3rd toggle, kill cams) pending.
+- In game (user, 2026-12-05, 0.30.7): "the fixes works" — water while turning, 1st / 3rd person toggle, ER fog off / on
+  look right. user-confirmed-runtime. (The Havok broadphase hang seen in the same session is unrelated:
+  docs/HANG-2026-12-05-havok-broadphase.md.)

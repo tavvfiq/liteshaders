@@ -32,7 +32,7 @@ world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load w
 findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
-- 0.30.7 in game (untested): log line "[ImageSpace] ISWaterBlend...: replica pixel shader active"; shorelines / moving
+- 0.30.7 confirmed in game (user, 2026-12-05); was: log line "[ImageSpace] ISWaterBlend...: replica pixel shader active"; shorelines / moving
   water while turning (no dark fringes, no ghost trails); 1st / 3rd person toggle and kill cams (no TAA ghost frame).
 0. 0.30.5 review fixes (untested in game): Terrain Blending prepass draws halved, Settings.json type-safe load, ER
    Atmosphere / Light Shafts sky threshold, Reverse-Z contact shadows on deferred lights, ER fog main camera (watch

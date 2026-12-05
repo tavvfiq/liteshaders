@@ -1,7 +1,7 @@
 LiteShaders changelog
 =====================
 
-0.30.7 (2026-12-05) - Review batch A + Bottled water blend replica (untested in game)
+0.30.7 (2026-12-05) - Review batch A + Bottled water blend replica (confirmed in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.30.6. Findings: docs/REVIEW-2026-12-05-features.md.
   Fresh review (opus): 0 Critical, 3 Important (all on the water blend: fixed), 9 Minor (8 fixed, 1 deferred).
   - ER-9 ER Tonemap: settings sanitized after every menu edit (typed gamma <= 0, nan / inf, exposure 200 gave white or
