@@ -254,10 +254,14 @@ private:
 	{
 		std::error_code ec;
 		const auto add = [&](const std::filesystem::path& a_file) {
-			if (auto m = ParseHeightmapName(a_file)) {
-				if (heightmaps.contains(m->worldspace))
-					logger::warn("[{}] {} has more than one heightmap, using {}", Id(), m->worldspace, a_file.filename().string());
-				heightmaps[m->worldspace] = std::move(*m);
+			try {  // path::string() throws on a name the code page cannot represent: skip that file only
+				if (auto m = ParseHeightmapName(a_file)) {
+					if (heightmaps.contains(m->worldspace))
+						logger::warn("[{}] {} has more than one heightmap, using {}", Id(), m->worldspace, a_file.filename().string());
+					heightmaps[m->worldspace] = std::move(*m);
+				}
+			} catch (const std::exception&) {
+				logger::warn("[{}] skipped a file with an unreadable name in {}", Id(), a_file.parent_path().string());
 			}
 		};
 		// xLODGen: textures\Terrain\<worldspace>\<ws>.Terrain.HeightMap.*.dds

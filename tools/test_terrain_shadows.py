@@ -79,6 +79,15 @@ def test_refresh_on_jump_and_strip_updates():
     assert "kUpdateLength" in upd and "Dispatch(" in upd, "no strip update"
 
 
+
+# review M-3 (re-graded): a filename the code page cannot represent throws from path::string(); it must skip that file,
+# not end the scan (every heightmap listed after it was lost)
+def test_scan_survives_one_bad_name():
+    s = ts()
+    scan = body(s, "void ScanFolders()")
+    add = scan[scan.index("const auto add"):]
+    assert "try" in add[:add.index("};")] and "catch" in add[:add.index("};")], "one bad filename stops the whole scan"
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
