@@ -312,8 +312,6 @@ namespace
 				func(a_renderer, a_vertexShader);
 				return;
 			}
-			if (g_currentShader && g_currentShader->shaderType.get() != RE::BSShader::Type::Sky)
-				SharedData::EndSunGlareDepth();  // review CORE-4: no-op unless a sun / moon pass left kMAIN depth at t17
 			auto& ss = ShadowState();
 			// Replica VS output layout differs from vanilla, so VS and PS are replaced together or not at all.
 			// The engine calls SetVertexShader before SetPixelShader inside BeginTechnique.
@@ -462,6 +460,11 @@ namespace
 		static void thunk(bool a_isCompute)
 		{
 			func(a_isCompute);
+			// review CORE-4: a sun / moon pass left kMAIN depth at VS / PS t17; the first non-sky draw gets the default back.
+			// Here, not at BeginTechnique: the OM (the sky's z-prepass DSV) is applied by the call above, and D3D nulls an
+			// SRV of a bound DSV. Before Reverse-Z's per-draw swap, which picks the forward mirror for vanilla readers.
+			if (g_ready && !a_isCompute && g_currentShader && g_currentShader->shaderType.get() != RE::BSShader::Type::Sky)
+				SharedData::EndSunGlareDepth();  // no-op unless a sun / moon pass is pending
 			// Reverse-Z: non-replica draws/dispatches get forward depth + PerFrame (no-op when inactive)
 			if (g_ready) {
 				Prof::Scope prof(Prof::kReverseZDraw);

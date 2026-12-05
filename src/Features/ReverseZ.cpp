@@ -1258,6 +1258,7 @@ namespace ReverseZ
 		if (!g_active)
 			return;
 		g_active = false;  // every reversal path checks it: standard projection, depth tests and clears on the float targets
+		g_latched = false;  // a later BSShaderRenderTargets::Create must not convert again (review M-3)
 		g_status = std::format("inactive: {}", a_reason);
 		logger::error("[ReverseZ] {}", g_status);
 	}

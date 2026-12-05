@@ -143,17 +143,24 @@ public:
 				}
 			}
 		}
-		if (!(enabled && settings.EnableTerrain)) {
-			landSpecularSet = false;
-			if (landSpecularChanged) {  // review TERR-6: legacy terrain parallax off: the engine's value comes back
-				landSpecularChanged = false;
-				if (auto* ini = RE::INISettingCollection::GetSingleton())
-					if (auto* setting = ini->GetSetting("bLandSpecular:Landscape")) {
-						setting->data.b = false;
-						logger::info("[ExtendedMaterials] bLandSpecular restored to false");
-					}
+		if (!(enabled && settings.EnableTerrain))
+			RestoreLandSpecular();
+	}
+
+	// failed: FrameBoundary no longer runs, so the engine value comes back here
+	void FailedFrameBoundary() override { RestoreLandSpecular(); }
+
+	// review TERR-6: legacy terrain parallax off (or the feature failed): the engine's value comes back, only if we set it
+	void RestoreLandSpecular()
+	{
+		landSpecularSet = false;
+		if (!std::exchange(landSpecularChanged, false))
+			return;
+		if (auto* ini = RE::INISettingCollection::GetSingleton())
+			if (auto* setting = ini->GetSetting("bLandSpecular:Landscape")) {
+				setting->data.b = false;
+				logger::info("[ExtendedMaterials] bLandSpecular restored to false");
 			}
-		}
 	}
 
 private:

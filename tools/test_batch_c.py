@@ -32,8 +32,14 @@ def test_core4_sun_depth_restored_after_sky():
     end = body(sd, "void EndSunGlareDepth()")
     assert "VSSetShaderResources(17" in end and "PSSetShaderResources(17" in end, "t17 not restored"
     assert "g_sunDepthBound = true" in body(sd, "void BindSunGlareVS()"), "the sun bind is not tracked"
-    vs = body(read("Hooks.cpp"), "struct BeginTechnique_SetVertexShader")
-    assert "EndSunGlareDepth()" in vs and "Type::Sky" in vs, "no restore at the first non-sky technique"
+    hooks = read("Hooks.cpp")
+    # fix review I-1: at BeginTechnique the sky's z-prepass DSV is still bound (OM applies in SetDirtyStates), so an SRV
+    # of it set there is nulled by D3D; restore at draw time, after the OM is applied, before Reverse-Z's per-draw swap
+    assert "EndSunGlareDepth()" not in body(hooks, "struct BeginTechnique_SetVertexShader"), "restore still at BeginTechnique"
+    dirty = body(hooks, "struct BSGraphics_SetDirtyStates")
+    assert "EndSunGlareDepth()" in dirty and "Type::Sky" in dirty, "no restore at the first non-sky draw"
+    assert dirty.index("EndSunGlareDepth()") < dirty.index("ReverseZ::BeforeDraw("), "restore after Reverse-Z's swap"
+    assert "PSGetShaderResources(17" in end, "a bind D3D nulled (DSV conflict) counts as restored"
 
 
 # CORE-7: PBR pixel-shader objects pinned for the engine grew on every Clear; retired ones are freed once the engine no
@@ -78,9 +84,16 @@ def test_er12_detail_binding_checks_slots():
 # TERR-6: engine INI values a feature changed go back when the feature (option) is turned off
 def test_terr6_ini_restored():
     tb = body(read("Features/TerrainBlending.cpp"), "void FrameBoundary() override")
-    assert "landFadeChanged" in tb and "data.b = true" in tb, "bEnableLandFade never restored"
-    em = body(read("Features/ExtendedMaterials.cpp"), "void FrameBoundary() override")
-    assert "landSpecularChanged" in em and "data.b = false" in em, "bLandSpecular never restored"
+    assert "landFadeChanged" in tb, "bEnableLandFade change not tracked"
+    assert "data.b = true" in body(read("Features/TerrainBlending.cpp"), "void RestoreLandFade()"), "bEnableLandFade never restored"
+    em = read("Features/ExtendedMaterials.cpp")
+    assert "landSpecularChanged" in body(em, "void RestoreLandSpecular()") and "data.b = false" in body(em, "void RestoreLandSpecular()"), "bLandSpecular never restored"
+    # fix review M-1 / M-2: restore whenever the chain is not running (replacement / Lighting class off, SSGI failed), and
+    # when the feature itself failed (FailedFrameBoundary replaces FrameBoundary)
+    tbs = read("Features/TerrainBlending.cpp")
+    assert re.search(r"if \(!running\)\s*RestoreLandFade\(\);", tb), "land fade restore keyed on the switch only"
+    assert "RestoreLandFade();" in body(tbs, "void FailedFrameBoundary() override"), "failed Terrain Blending keeps land fade off"
+    assert "RestoreLandSpecular();" in body(em, "void FailedFrameBoundary() override"), "failed Extended Materials keeps bLandSpecular on"
 
 
 # FX-4: no parent cell (main menu backdrop, loads): Sky Sync is inactive, not steering the light while saying idle
@@ -96,7 +109,9 @@ def test_reversez_abandoned_when_init_stops():
     s = read("Hooks.cpp")
     i = s.index("if (!present || !resize)")
     assert "ReverseZ::Abandon(" in s[i:s.index("return;", i)], "Reverse-Z stays active with no per-draw fix-up"
-    assert "g_active = false" in body(read("Features/ReverseZ.cpp"), "void Abandon("), "Abandon does not turn it off"
+    ab = body(read("Features/ReverseZ.cpp"), "void Abandon(")
+    assert "g_active = false" in ab, "Abandon does not turn it off"
+    assert "g_latched = false" in ab, "a later BSShaderRenderTargets::Create would convert the targets again (review M-3)"
 
 
 if __name__ == "__main__":

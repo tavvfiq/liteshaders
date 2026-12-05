@@ -592,11 +592,16 @@ namespace SharedData
 	{
 		if (!g_sunDepthBound)
 			return;
-		g_sunDepthBound = false;
 		ID3D11ShaderResourceView* none = nullptr;
 		D3D::context->VSSetShaderResources(17, 1, &none);
 		auto* depth = DefaultSceneDepth();
 		D3D::context->PSSetShaderResources(17, 1, &depth);
+		// D3D nulls the bind while that depth is still the writable DSV (review I-1): retry at the next non-sky draw
+		ID3D11ShaderResourceView* held = nullptr;
+		D3D::context->PSGetShaderResources(17, 1, &held);
+		if (held)
+			held->Release();
+		g_sunDepthBound = depth && held != depth;
 	}
 
 	void BindSunGlareVS()

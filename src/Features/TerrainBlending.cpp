@@ -113,23 +113,29 @@ public:
 					landFadeChanged = true;
 					logger::info("[TerrainBlending] bEnableLandFade turned off");
 				}
-		} else if (!enabled && landFadeOff) {
-			// review TERR-6: the feature was turned off: give the engine its land fade back (only if we took it). Keyed to
-			// the switch, not Running(): that drops in menus / loads and would flip the INI back and forth.
-			landFadeOff = false;
-			if (landFadeChanged)
-				if (auto* ini = RE::INISettingCollection::GetSingleton())
-					if (auto* setting = ini->GetSetting("bEnableLandFade:Display")) {
-						setting->data.b = true;
-						logger::info("[TerrainBlending] bEnableLandFade restored");
-					}
-			landFadeChanged = false;
 		}
+		if (!running)
+			RestoreLandFade();
 		lastTerrainPasses = std::exchange(terrainPassCount, 0u);
+	}
+
+	// review TERR-6: blending is not running (switch, shader replacement, Lighting class, SSGI, failure): give the engine its
+	// land fade back, only if we took it. Running() depends on settings and failure flags only, so this does not flip-flop.
+	void RestoreLandFade()
+	{
+		landFadeOff = false;
+		if (!std::exchange(landFadeChanged, false))
+			return;
+		if (auto* ini = RE::INISettingCollection::GetSingleton())
+			if (auto* setting = ini->GetSetting("bEnableLandFade:Display")) {
+				setting->data.b = true;
+				logger::info("[TerrainBlending] bEnableLandFade restored");
+			}
 	}
 
 	void FailedFrameBoundary() override
 	{
+		RestoreLandFade();
 		RestoreSRVs();
 		const std::uint32_t data[4]{};
 		SharedData::SetFeatureData(kTerrainBlendingOffset, data, sizeof(data));
