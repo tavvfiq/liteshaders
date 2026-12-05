@@ -1,6 +1,15 @@
 LiteShaders changelog
 =====================
 
+0.32.7 (2026-12-06) - Grass: solid objects sample skylighting above the ground (pebbles at night)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.6.
+  - At night the pebbles still drew at 0.46 x the ground (in game, one held frame, linear). Live A/B: baked vertex AO
+    off -> 0.76, Skylighting minDiffuseVisibility 1.0 -> 0.71, both -> 1.20. The skylighting probe sample is pushed
+    half a cell along the surface normal; a half-buried stone's sides and underside push it into the ground, which
+    reads as roofed over. Solid grass objects now sample half a cell straight up, like the ground beside them.
+    Baked vertex AO stays (vanilla multiplies the stone colour by it too).
+  Install: copy releases/0.32.7/LiteShaders over the previous install (restart the game). Shader change: RunGrass.
+
 0.32.6 (2026-12-06) - Grass: solid objects skip the ER grass root darkening (the actual pebble fix)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.5.
   - 0.32.5 did not change the pebbles: it edited the CS GRASS_LIGHTING paths, but vanilla grass (technique 2) compiles

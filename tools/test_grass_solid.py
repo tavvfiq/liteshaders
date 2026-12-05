@@ -70,6 +70,15 @@ def test_er_grass_light_path_reads_solid():
     assert "erSolid ? input.DirLightAngle :" in block, "solid objects still get the blade sun scale / transmission"
 
 
+# 0.32.7: at night (in game, one held frame) the pebbles drew at 0.46 x the ground; Skylighting minDiffuseVisibility 1.0
+# lifted them to 0.71. The probe sample is pushed half a cell along the normal: a half-buried stone's sides / underside
+# push it into the ground (occluded). Solid objects sample half a cell straight up, like the ground beside them.
+def test_solid_skylighting_sample_lifted():
+    s = read(SHADERS / "RunGrass.hlsl")
+    assert "float3 positionMSSkylight = input.WorldPosition.xyz + (lsSolidSky ? float3(0.0, 0.0, Skylighting::CELL_SIZE.z * 0.5) : 0.0);" in s,         "solid objects still sample skylighting inside the ground"
+    assert "const bool lsSolidSky = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;" in s
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

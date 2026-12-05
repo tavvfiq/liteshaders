@@ -1576,7 +1576,10 @@ PS_OUTPUT main(PS_INPUT input)
 	vertexColor /= max(vertexAO, EPSILON_DIVISION);
 
 #			if defined(SKYLIGHTING)
-	float3 positionMSSkylight = input.WorldPosition.xyz;
+	// LiteShaders 0.32.7: the probe sample is pushed half a cell along the normal; a half-buried solid object's sides and
+	// underside push it into the ground (occluded, 0.6x at night in game). Lift it half a cell up, like the ground beside it.
+	const bool lsSolidSky = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;
+	float3 positionMSSkylight = input.WorldPosition.xyz + (lsSolidSky ? float3(0.0, 0.0, Skylighting::CELL_SIZE.z * 0.5) : 0.0);
 	sh2 skylightingSH = Skylighting::Sample(positionMSSkylight, normal
 #				if defined(SKYLIGHTING_SHADOW_VIS)
 		,

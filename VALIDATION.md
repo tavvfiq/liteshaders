@@ -1158,3 +1158,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - In game 0.32.6 (2026-12-06, noon): pebbles brown-grey with sun-side shading, no longer black. grassRootLight
   0.35 -> 1.0 -> 0.35 no longer changes the pebbles (solid objects skip root occlusion); it still changes grass roots
   (lower-half near-black share 0.084 / 0.047 / 0.082). Confirmed in game.
+
+## 0.32.7 (2026-12-06) - solid grass skylighting sample
+- In game 0.32.6, night, camera held (ground 0.0116-0.0119 across shots): pebble / ground linear 0.46; grassVertexAO 0
+  -> 0.76; Skylighting minDiffuseVisibility 1.0 -> 0.71; both -> 1.20; restored -> 0.53. Settings restored.
+- tools/test_grass_solid.py 4/5 -> 5/5. Suite green. compile_test --only RunGrass 1208/1208.
