@@ -336,15 +336,23 @@ private:
 			perDraw.Update(c, data);
 			lastPerDraw = data;
 		}
+		// review ER-12: t23 / b8 can be rebound by other code between detail draws (t23 is also a PhysicalSky slot):
+		// compare with what is bound now instead of trusting the per-frame flag (the Get references are dropped at once)
+		ID3D11ShaderResourceView* nowView = nullptr;
+		ID3D11Buffer*             nowCb = nullptr;
+		c->PSGetShaderResources(kTextureSlot, 1, &nowView);
+		c->PSGetConstantBuffers(kPerDrawSlot, 1, &nowCb);
+		if (nowView)
+			nowView->Release();
+		if (nowCb)
+			nowCb->Release();
 		auto* view = sets[rule.set].srv.Get();
-		if (!bindingValid || view != boundView) {
+		if (nowView != view) {
 			c->PSSetShaderResources(kTextureSlot, 1, &view);
 			boundView = view;
 		}
-		if (!bindingValid) {
-			ID3D11Buffer* cb = perDraw.Get();
+		if (ID3D11Buffer* cb = perDraw.Get(); nowCb != cb)
 			c->PSSetConstantBuffers(kPerDrawSlot, 1, &cb);
-		}
 		bindingValid = true;
 		++drawCount;
 		return true;
