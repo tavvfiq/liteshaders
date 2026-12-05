@@ -276,7 +276,7 @@ namespace DebugQuery
 				Out("  screenshot   (back buffer at present, UI included)");
 				Out("  rt/depth ... <point> xN   N consecutive frames (names _1.._N)");
 				Out("  llf [frames]   log the LLF light list and local shadow cache every frame");
-				Out("  gi   ER GI Volume status, inputs, volume origin, lights / rooms seen");
+				Out("  gi [dump]   ER GI Volume status, inputs, volume origin, lights / rooms seen; dump = ground colour map to gi_ground.dds");
 				Out("  dlss   NVIDIA DLSS status: NGX, DLAA feature size / flags / preset, evaluates, loaded nvngx_dlss.dll");
 				Out("  fg     NVIDIA Frame Generation status: startup decision, Streamline, proxy memory, DLSS-G state; 'fg dump' writes its inputs");
 				Out("  perf   perf overlay window: frame time and main-thread stage segments (overlay must be visible)");
@@ -356,6 +356,12 @@ namespace DebugQuery
 			} else if (cmd == "gi") {
 				for (auto& l : ERGIVolume::DebugLines())
 					Out(std::move(l));
+				if (a.size() >= 2 && a[1] == "dump") {  // LiteShaders_dumps/gi_ground.dds: rgb = seen albedo x a, a = seen share
+					if (auto* map = ERGIVolume::GroundMap())
+						DumpTexture(map, "gi_ground");
+					else
+						Out("  no ground colour map yet");
+				}
 			} else if (cmd == "dlss") {
 				for (auto& l : NvDLSS::DebugLines())
 					Out(std::move(l));

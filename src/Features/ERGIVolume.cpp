@@ -435,6 +435,7 @@ public:
 	}
 
 	bool Active() const { return enabled && !failed && lastRunFrame == frame; }
+	ID3D11Texture2D* GroundTexture() const { return ground.res.Get(); }
 
 	// Phase 2: gathers the colour of the ground the camera shows into the ground map (LiteShaders/ERGI/ERGIGroundCS.hlsl).
 	// Called by the deferred composite right after its dispatch (src/Deferred.cpp): this frame's ALBEDO and depth. The
@@ -854,6 +855,7 @@ namespace ERGIVolume
 		return f.enabled && !f.failed;
 	}
 	std::vector<std::string> DebugLines() { return Feature::Registrar<ERGIVolumeFeature>::instance.DebugLines(); }
+	ID3D11Texture2D*         GroundMap() { return Feature::Registrar<ERGIVolumeFeature>::instance.GroundTexture(); }
 }
 
 // src/Deferred.cpp Composite, after its dispatch (phase 2 ground colour)

@@ -1,6 +1,14 @@
 LiteShaders changelog
 =====================
 
+0.32.2 (2026-12-05) - Debug: `gi dump` writes the ER GI ground colour map
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.1.
+  - Query `gi dump`: LiteShaders_dumps/gi_ground.dds (RGBA16F 128 x 128; rgb = seen albedo x a, a = seen share).
+    In game 0.32.1 (fog, grass): the sun-only A/B implied a seen albedo of ~(0.28, 0.25, 0.30), purplish for grass;
+    the dump shows what the gather actually collected. 0.32.1 skin fix confirmed loaded; GPU: GI inject 0.094 ms,
+    ground gather < 0.001 ms.
+  Install: copy releases/0.32.2/LiteShaders over the previous install (restart the game). Shader change: none.
+
 0.32.1 (2026-12-05) - ER Reflections: skin no longer looks wet; perf query lists feature GPU costs
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.0.
   - Skin looked wet and shiny in any weather (user, in game). Cause, found by A/B in game: the ER Reflections classic
