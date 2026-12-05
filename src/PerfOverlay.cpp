@@ -349,6 +349,10 @@ namespace PerfOverlay
 		for (int i = 0; i < kPoints - 1; ++i)
 			if (s.segValid[i])
 				out.push_back(std::format("  {:<22} {:7.2f} ms  {:6} draws", kSegmentNames[i], s.seg[i], s.segDraws[i]));
+		// feature scopes, as the overlay table shows them (0.5 s averages; GPU -1 = no timestamp result yet)
+		for (const auto& r : g_rows)  // a scope that stopped running is erased at the next 0.5 s window
+			out.push_back(std::format("  [{}] {:<28} cpu {:6.3f} ms  gpu {}", r.group, r.name, r.cpu,
+				r.timed && r.gpu >= 0 ? std::format("{:6.3f} ms", r.gpu) : std::string("-")));
 		return out;
 	}
 
