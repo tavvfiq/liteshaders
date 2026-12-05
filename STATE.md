@@ -24,17 +24,10 @@ untested in game.
 for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
 
 ## Open bugs
-- Watery grey layer over the ground that flips on camera movement (paused by the user 2026-12-04). Engine Water draws
-  write 0-9 px in 18 recorded frames; 6/10 captured frames show the layer. 0.27.5 targets the related water sheet
-  (kWATER_1/2 RGBA16F). If still present: per-feature A/B while turning with no-recompile toggles (ERTemporalAA,
-  ERReflections, ERAtmosphere, Deferred, DeferredLights, VolumetricLighting, HiZOcclusion, ERLightShafts); also
-  0.27.2 sun-shadow fixes and fShadowDistance 8000.
-- ER fog distant-ridge flicker in third person (video 17-26-57; 0.11.6 / 0.11.7 did not fix; deferred 2026-12-02).
-- World-map flicker + Tab (untriaged).
-- Grey-green faces (needs A/B).
-- Terrain holes (video 03-34-31, draw count drops; toggle tests pending).
-- Intermittent hang ~1 s after load with a cold shader cache (0.10.6, Sky Sync on); on recurrence take a Task Manager
-  dump (cdb available).
+None known. Closed 2026-12-05 (user, on 0.30.6: no longer seen in game): watery grey layer flipping with camera
+movement (likely the first-draw-camera water tiles fixed in 0.30.6), ER fog distant-ridge flicker (ER-1, 0.30.5),
+world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load with a cold cache. Remaining review
+findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-features.md.
 
 ## Next step
 0. 0.30.5 review fixes (untested in game): Terrain Blending prepass draws halved, Settings.json type-safe load, ER

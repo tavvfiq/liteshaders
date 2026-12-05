@@ -999,3 +999,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   kRAW_WATER written by 4 draws; screenshot shows caustics over cobblestones. test_water1 RED -> GREEN.
 - Suite all green (review_fixes 7/7 + 8 other files), xmake 0 warnings.
 - In game (user, 2026-12-05): downview over Riverwood no longer shows the water effect on dry ground. user-confirmed-runtime.
+
+## Open bugs closed (2026-12-05, 0.30.6)
+- User, in game on 0.30.6: grey watery layer, ER fog ridge flicker, terrain holes, cold-cache hang, world-map flicker,
+  grey-green faces no longer seen. user-confirmed-runtime (observation, not a targeted repro of each; reopen with a
+  capture if one comes back).
