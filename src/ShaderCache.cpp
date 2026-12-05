@@ -86,8 +86,10 @@ namespace
 		return true;
 	}
 
-	// Objects handed to the engine (it keeps them as "current" across frames): never freed (see GetPSObject)
+	// Objects handed to the engine (it keeps them as "current" across frames): freed only once retired (see ReleaseRetired)
 	std::vector<std::shared_ptr<Entry>> g_pinned;
+	std::vector<std::uint32_t>          g_pinnedIdle;  // per g_pinned entry: Presents since it was retired and not current
+
 
 	// key = type(8) | pixel(1) | descriptor(32)
 	std::uint64_t Key(RE::BSShader::Type a_type, bool a_pixel, std::uint32_t a_desc)
@@ -256,7 +258,7 @@ namespace ShaderCache
 				}
 			}
 			entry->object = std::move(object);
-			// the engine keeps the object as its current pixel shader: never free it, even after Clear / hot reload
+			// the engine keeps the object as its current pixel shader: pinned past Clear / hot reload until ReleaseRetired
 			std::scoped_lock lock(g_lock);
 			g_pinned.push_back(entry);
 		}
@@ -330,8 +332,32 @@ namespace ShaderCache
 			QueueTables(a_shader);
 	}
 
+	// review CORE-7: every Clear (define-changing toggle, Reload, Linear Lighting flip) pinned new PBR objects and kept the
+	// old ones forever. An entry only g_pinned still holds (use_count 1: the permutation map dropped it) and that is not
+	// the engine's current pixel shader for kRetireFrames Presents in a row is freed. Present, render thread.
+	constexpr std::uint32_t kRetireFrames = 8;
+	static void ReleaseRetired()
+	{
+		const auto* current = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().currentPixelShader;
+		std::scoped_lock lock(g_lock);
+		g_pinnedIdle.resize(g_pinned.size(), 0);
+		std::size_t out = 0;
+		for (std::size_t i = 0; i < g_pinned.size(); ++i) {
+			auto&      e = g_pinned[i];
+			const bool retired = e.use_count() == 1 && e->object.get() != current;
+			const auto idle = retired ? g_pinnedIdle[i] + 1 : 0;
+			if (idle > kRetireFrames)
+				continue;  // dropped: the entry (object + shader) is freed here
+			g_pinned[out] = std::move(e);
+			g_pinnedIdle[out++] = idle;
+		}
+		g_pinned.resize(out);
+		g_pinnedIdle.resize(out);
+	}
+
 	void PrewarmStep()
 	{
+		ReleaseRetired();
 		if (!Config::Get().precompileShaders)
 			return;
 		// feature toggle / hot reload dropped every permutation: walk the tables again
