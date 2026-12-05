@@ -317,8 +317,13 @@ public:
 	// raw jittered image reaching the screen (0.29.0 review)
 	bool Resolve()
 	{
-		if (SharedData::permutation.RenderToUI || frame == lastFrame || SharedData::CameraAge() > SharedData::kMaxPostCameraAge)
-			return true;  // a menu 3D render, a second call this frame, or no main-world camera lately (unchanged: skipped)
+		if (SharedData::permutation.RenderToUI || frame == lastFrame)
+			return true;  // a menu 3D render or a second call this frame: skipped
+		// no main-world camera lately: vanilla TAA resolves it (review ER-8: true shipped the raw jittered frame)
+		if (SharedData::CameraAge() > SharedData::kMaxPostCameraAge)
+			return false;
+		if (CameraCut())
+			historyValid = resolverValid = false;  // review ER-7: last frame's image is from another view
 		if (g_resolver && ResolveExternal())
 			return true;
 		if (!enabled)
@@ -434,6 +439,32 @@ private:
 	PostProcess::ConstantBuffer<TAAParams> params;
 	Texture                                history[2], prevMotion, debug;
 	int                                    current = 0;  // history[current] is written this frame, history[current ^ 1] read
+	// review ER-7: a camera cut without a loading screen (1st / 3rd person toggle, kill / dialogue cams, a teleport in
+	// the same worldspace) leaves a history from another view: 1-2 ghosted frames. Main camera eye moved more than
+	// kCutDistance or turned more than ~45 degrees since the last resolve (trace(R0^T R1) = 1 + 2 cos angle, so the
+	// test needs no axis convention). Thresholds stay above a galloping horse / a fast mouse turn at 30 fps.
+	static constexpr float kCutDistance = 128.0f;
+	static constexpr float kCutTrace = 1.0f + 2.0f * 0.7071f;
+	bool CameraCut()
+	{
+		const auto* camera = RE::Main::WorldRootCamera();
+		if (!camera)
+			return false;
+		const auto& t = camera->world.translate;
+		const auto& r = camera->world.rotate;
+		float trace = 0.0f;
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j)
+				trace += r.entry[i][j] * cutRotate.entry[i][j];
+		const bool cut = cutValid && (t.GetDistance(cutTranslate) > kCutDistance || trace < kCutTrace);
+		cutTranslate = t;
+		cutRotate = r;
+		cutValid = true;
+		return cut;
+	}
+	RE::NiPoint3                           cutTranslate{};
+	RE::NiMatrix3                          cutRotate{};
+	bool                                   cutValid = false;
 	bool                                   historyValid = false;
 	bool                                   resolverValid = false;  // the resolver resolved last frame (continuous history)
 	std::uint32_t                          resolverFrame = ~0u;
