@@ -443,3 +443,11 @@
     frameLimitUs limits the presented rate while DLSS-G runs, 16/15 above the set rate (PresentMon + frame tokens). The cap
     is refresh / Output pace (user setting, 0.31.1) on shown frames. The 16/15 is empirical (2x, 144 Hz); re-measure if a
     Streamline update or another multiplier shows a different ratio.
+88. **ER GI phase 2 scope and shape (0.32.0, user 2026-12-05: ground colour + particles / effects, DistantTree out).**
+    Ground colour is a gather (one thread per 32-unit map column projecting jittered top-surface points into the screen
+    and keeping the G-buffer albedo the camera actually shows there), not a splat (every pixel atomically adding into a
+    column: thousands of hits on the few columns near the camera). Albedo needs the deferred G-buffer, so with Deferred off
+    the sun bounce keeps the constant setting, which also fills every unseen column. Particles / lit effects take only the
+    non-directional part (L0) of the volume, as ER lights particles from its GI volume; Effect scales it like its point
+    lights (EffectLightingScale), Particle adds it as is (its ambient has no light multiplier). DistantTree is skipped:
+    LOD trees sit mostly beyond the volume's 2048-unit half extent, where it fades to 0.

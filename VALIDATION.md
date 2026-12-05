@@ -1106,3 +1106,16 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - In game 2026-12-05 (0.31.2, 2x, Full refresh, cap 7407 us): user-confirmed "no microstutter even with full refresh".
   Frame tokens 9977 -> 10596 in 10.0 s = ~62 game FPS (window included a 5 s menu / loading stretch, so a lower bound
   of the running rate is not exact); before: 38.5 capped. Half refresh and 3x / 4x not re-tested; no PresentMon re-capture.
+
+## 0.32.0 (2026-12-05) - ER GI Volume phase 2 (ground colour, particles / effects)
+- TDD: tools/test_er_gi_phase2.py 0/10 before the code (each for the missing piece), 10/10 after; one test renamed its
+  expected member (`groundMap` -> `ground.srv.Get()` + the 3-SRV bind at t2) to the name the code uses, same check.
+  tools/test_er_gi_math.py 11 -> 16 (ground_seen / ground_blend / ground_albedo / ground_map_inside / sanitize).
+- Suite: 15 files all green. xmake 0 warnings (0.32.0). compile_test 6042/6042 (new: ERGIGroundCS x2, Effect / Particle
+  LS_ER_GI sets; Lighting / RunGrass recompiled for the SampleGI signature).
+- Patch 94 written by tools/make_patch.py against pristine bottled-shaders + patches 00..93.
+- Fresh whole-branch review (opus): no Critical. Verified column / toroidal addressing round trip, composite uv inverse
+  (DynamicResolutionParams2 = 1), albedo space = composite linAlbedo, StateBackup nesting, L0 math, slots.
+  Important (perf, ruled keep): ApplyOmni = 24 Loads per particle / effect pixel (+24 with moving lights); lit Effect
+  already pays the same pattern for Skylighting. Measure in game in dense smoke. Six minors deferred (CHANGELOG / STATE).
+- In game: untested.

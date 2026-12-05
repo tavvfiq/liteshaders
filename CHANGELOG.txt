@@ -1,6 +1,21 @@
 LiteShaders changelog
 =====================
 
+0.32.0 (2026-12-05) - ER GI Volume phase 2: real ground colour, particles and effects read GI (untested in game)
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.2. Design: docs/ER_GI_VOLUME_DESIGN.md "Phase 2".
+  - Sun ground bounce takes the colour of the ground the camera has seen (green near grass, white on snow) instead of
+    the constant grey: a 128 x 128 top-down map (one texel per 32-unit column, follows the camera like the volume) is
+    filled after the deferred composite from the G-buffer albedo of visible ground (ERGIGroundCS). Unseen ground uses
+    the Ground albedo setting. New setting "Ground colour from the screen" (default on) for an A/B; status in the menu
+    and on the gi query line "ground colour map". Needs Deferred; without it the map holds what it already saw.
+  - Weather particles (Particle) and lit effects (smoke, dust, lit magic: Effect) pick up the bounce, non-directional
+    part only (tools/patches/94-er-gi-particles.patch). DistantTree skipped (beyond the volume's reach).
+  - ER GI Volume stays off by default (Lighting > ER GI Volume). Perf overlay: "ER GI ground colour" (inside "Deferred
+    composite").
+  Test in game: debug view "Sun only" outdoors at midday on grass, toggle "Ground colour from the screen" (bounce turns
+  green vs grey); smoke / dust in a torch-lit inn with GI on vs off; perf overlay in dense smoke.
+  Install: copy releases/0.32.0/LiteShaders over the previous install. Shader change: yes (Particle, Effect, ERGI).
+
 0.31.2 (2026-12-05) - Frame generation: the FPS cap no longer halves generated output (untested in game)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.31.1.
   - Since 0.30.0 the Reflex frame cap was set to refresh / multiplier, meant as a cap on game frames. Streamline caps

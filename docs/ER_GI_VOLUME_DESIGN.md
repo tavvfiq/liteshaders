@@ -202,8 +202,9 @@ cells). The moving-light pass and the room mask are not cut.
 - Gather instead of a splat: one thread per map texel (16K) and no atomics; a splat from every screen pixel would hit
   the same few cells near the camera thousands of times per frame.
 - Runs only when ER GI ran this frame with the sun input, the deferred composite ran, and the setting
-  `GroundFromScreen` (default on) is on. Off, or Deferred off: the sun bounce reads the constant (map bound as zero,
-  `MapOrigin.z = 0`).
+  `GroundFromScreen` (default on) is on. Setting off: the sun bounce reads the constant (`MapOrigin.z = 0`). Deferred
+  off (no gather): the map keeps the colours it already saw for this place, not updated (status "held"), and the
+  constant everywhere else; a new place clears it.
 - The sun inject pass reads it at t4 for each ground sample whose column lies inside the map (its own origin in the
   constant buffer, `MapOrigin`), the constant otherwise.
 - Cleared with the volume (new interior / worldspace, teleport, debug-term switch).
