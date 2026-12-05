@@ -16,6 +16,7 @@
 
 #include "Config.h"
 #include "D3D.h"
+#include "Deferred.h"
 #include "Features/LinearLighting.h"
 #include "Features/VolumetricLighting.h"
 #include "ShaderCompiler.h"
@@ -25,12 +26,18 @@
 namespace
 {
 	// originalShaderName values with a verified-layout replica in Data\Shaders. ISSAOComposite only under Linear Lighting
-	// (its purpose); the Volumetric Lighting pair whenever that feature runs (0.10.0, Bottled replicas).
-	constexpr std::array<std::string_view, 3> kSupported{ "ISSAOComposite", "ISApplyVolumetricLighting", "ISCompositeLensFlareVolumetricLighting" };
+	// (its purpose); the Volumetric Lighting pair whenever that feature runs (0.10.0, Bottled replicas); ISWaterBlend
+	// while the water history targets are our RGBA16F ones (review FX-1(a): Bottled's replica stores premultiplied
+	// coverage there, the vanilla shader does not know that layout; Deferred clears the history before each render).
+	constexpr std::array<std::string_view, 4> kSupported{ "ISSAOComposite", "ISApplyVolumetricLighting", "ISCompositeLensFlareVolumetricLighting", "ISWaterBlend" };
 
 	bool Wanted(std::string_view a_name)
 	{
-		return a_name == kSupported[0] ? LinearLighting::Active() : VolumetricLighting_ReplicasWanted();
+		if (a_name == kSupported[0])
+			return LinearLighting::Active();
+		if (a_name == kSupported[3])
+			return Deferred::WaterHistoryOurs();
+		return VolumetricLighting_ReplicasWanted();
 	}
 
 	struct Var
@@ -308,6 +315,6 @@ namespace ImageSpaceShaders
 
 	std::string_view SupportedList()
 	{
-		return "SSAO composite (vanilla fog, Linear Lighting only); volumetric lighting apply + composite (Volumetric Lighting)";
+		return "SSAO composite (vanilla fog, Linear Lighting only); volumetric lighting apply + composite (Volumetric Lighting); water blend (RGBA16F water history)";
 	}
 }
