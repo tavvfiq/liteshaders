@@ -1067,3 +1067,42 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   vanilla SAO while compiling (correct); M-7 pool compile-failure log has no feature id; M-8 jobs capture `this`
   (static owners; exit-time destruction order, pre-existing pattern).
 - Suite all green (batch_e 7/7 + 12 files); xmake 0 warnings. No shader change. In game: untested.
+
+## 0.31.0 (2026-12-05) - Terrain Shadows (Bottled port)
+- Evidence: Bottled src/Features/TerrainShadows.cpp read in full (heightmap parse, sweep math, b6 PerFrame); the
+  package already shipped TerrainShadows/ShadowUpdate.cs.hlsl + TerrainShadows.hlsli and ShadowSampling.hlsli reads
+  them under TERRAIN_SHADOWS. t60: only other declaration is PhysicalSky/CloudVoxel.hlsli (never compiled). User data
+  (read-only): 14 heightmaps in MO2 "Bottled Shaders V2" (disabled), e.g. Tamriel.Terrain.HeightMap.-57.-43.61.50.-4629.4924.dds,
+  3808x3008 BC4U, 1 mip; 5 in "PenguLOD Terrain" (disabled).
+- tools/test_terrain_shadows.py 0/6 -> 6/6 (one assertion loosened to case-insensitive: the parser compares lower-case
+  on purpose), review pass 6/7 -> 7/7. compile_test 6004/6004 (516 with TERRAIN_SHADOWS; offset 128 verified by fxc).
+- Fresh review (opus): no Critical / Important; Bottled math matches line for line (Scale / Offset half-texel,
+  LightPxDir / LightDeltaZ, StartPxCoord, dispatch count, BlendWeight, CB layouts). Minor M-3 re-graded by effect and
+  fixed: one unreadable filename ended the scan (all later maps lost). Deferred: M-1 b6 stays enabled with the last
+  map's transform in a worldspace without a map (t60 null reads as lit; one wasted sample); M-2 waits that move the sun
+  < 2 degrees blend over 2-3 sweeps instead of snapping; M-4 from_chars accepts "50abc"; M-5 Bottled-style zblack >=
+  zwhite not rejected; M-6 heightmap DDS (up to ~23 MB) read on the render thread at a worldspace change (as Bottled);
+  M-7 god rays (VL compute) do not get terrain shadows (Bottled binds CS t60 too).
+- Suite all green (14 files); xmake 0 warnings. In game: untested.
+
+## 0.31.1 (2026-12-05) - FG Output pace
+- Evidence (user session, 0.31.0): PresentMon 2.6.1 (official GameTechDev release, sha256 809c3396... matches the
+  release digest), 30 s, SkyrimSE.exe, Hardware: Independent Flip, SyncInterval 1, no tearing: 1998 presents, 77 FPS,
+  display intervals quantized to 6.94 ms (144 Hz, no VRR): 1 refresh 485, 2 refreshes 1315, 3 refreshes 181, 4-5 16;
+  real frames ~26 ms (38.5 FPS, present pairs); one 90 ms CPU hitch (game side). FG state running, status ok.
+- tools/test_framegen_wiring.py 20/21 -> 21/21 (divisor reaches the cap, saved, clamped); test_framegen_math +1
+  (Python rule). Suite all green; xmake 0 warnings. In game: untested.
+- Review (cavecrew-reviewer): 0 problems, 2 minor deferred: the Output pace preview shows "(72 FPS)" while the
+  mode is Dynamic / off (no cap then); with the refresh unknown (0) the pace is silently ignored.
+
+## 0.31.2 (2026-12-05) - FG cap on shown frames
+- Evidence (0.31.1 in game, 144 Hz, 2x, Half refresh, cap 27778 us): PresentMon 791 presents in 20.6 s = 38.4 shown,
+  display intervals 4 refreshes (27.8 ms) 636 of 791; frame tokens 7108 -> 7298 in 9.88 s = 19.2 game FPS (2 shown per
+  token: DLSS-G generating). 0.31.0 Full refresh (cap 13889 us): 76.9 shown. Same ratio both: shown = 1.067 x 1e6 / cap,
+  i.e. Streamline's limiter caps the presented rate, 16/15 above. Not stated in sl_reflex.h / ProgrammingGuideDLSS_G.md
+  (DLSS-G guide only says Dynamic MFG is designed for the Reflex limiter). Measured at 2x only.
+- test_framegen_wiring 21/22 -> 22/22 (no multiplier in the C++ rule, overshoot compensated); math rule updated
+  (7407 us at 144 Hz full, 14815 us half). Suite all green; xmake 0 warnings. In game: untested.
+- In game 2026-12-05 (0.31.2, 2x, Full refresh, cap 7407 us): user-confirmed "no microstutter even with full refresh".
+  Frame tokens 9977 -> 10596 in 10.0 s = ~62 game FPS (window included a 5 s menu / loading stretch, so a lower bound
+  of the running rate is not exact); before: 38.5 capped. Half refresh and 3x / 4x not re-tested; no PresentMon re-capture.

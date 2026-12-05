@@ -435,3 +435,11 @@
     game's legacy DISCARD chain on the same window was checked in fgharness at every stage (works on RTX 5070 / 617.42),
     so the flip chain stays where it is in Create. Present without a shared backbuffer presents the last frame.
 
+86. **Terrain Shadows = Bottled port (0.31.0, user 2026-12-05: "lets do terrain shadows").** Another user-chosen
+    exception to the ER-style clean-room rule, like Volumetric Lighting, Sky Sync and the terrain ports (58, 61). Opt-in
+    until tested in game. Time jumps come from the sun direction (> 2 degrees between sweeps), not Bottled's event sinks
+    plus console / Papyrus GameHour hooks: no new engine hook, and any cause of a jump (mods included) is covered.
+87. **FG FPS cap is on shown frames, set from measurement (0.31.2).** Supersedes the cap rule in 83: Streamline's Reflex
+    frameLimitUs limits the presented rate while DLSS-G runs, 16/15 above the set rate (PresentMon + frame tokens). The cap
+    is refresh / Output pace (user setting, 0.31.1) on shown frames. The 16/15 is empirical (2x, 144 Hz); re-measure if a
+    Streamline update or another multiplier shows a different ratio.

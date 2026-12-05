@@ -30,6 +30,7 @@ namespace
 	std::array<ID3D11ShaderResourceView*, 2> g_erfogViews{};  // PS t57 integrated, t58 injected (SetERFogViews)
 	std::array<ID3D11ShaderResourceView*, 7> g_snowViews{};   // PS t38-t44 (SetSnowCoverViews)
 	ID3D11ShaderResourceView*                g_causticsView = nullptr;  // PS t65 (SetWaterCausticsView)
+	ID3D11ShaderResourceView*                g_terrainShadowView = nullptr;  // PS t60 (SetTerrainShadowView)
 	std::array<ID3D11ShaderResourceView*, 3> g_llfViews{};         // PS t35-t37 (SetLLFResources)
 	ID3D11Buffer*                            g_llfStrictCB = nullptr;  // PS b3
 	std::array<ID3D11ShaderResourceView*, 2> g_llfShadowViews{};      // PS t102-t103 (SetLLFLocalShadowViews)
@@ -352,7 +353,15 @@ namespace SharedData
 		D3D::context->PSSetShaderResources(kLLFSlot, static_cast<UINT>(g_llfViews.size()), g_llfViews.data());
 		D3D::context->PSSetShaderResources(kLLFLocalShadowSlot, static_cast<UINT>(g_llfShadowViews.size()), g_llfShadowViews.data());
 		D3D::context->PSSetShaderResources(kWaterCausticsSlot, 1, &g_causticsView);
+		D3D::context->PSSetShaderResources(kTerrainShadowSlot, 1, &g_terrainShadowView);
 		D3D::context->PSSetConstantBuffers(3, 1, &g_llfStrictCB);
+	}
+
+	void SetTerrainShadowView(ID3D11ShaderResourceView* a_view)
+	{
+		g_terrainShadowView = a_view;
+		if (D3D::context)
+			D3D::context->PSSetShaderResources(kTerrainShadowSlot, 1, &g_terrainShadowView);
 	}
 
 	void SetWaterCausticsView(ID3D11ShaderResourceView* a_view)

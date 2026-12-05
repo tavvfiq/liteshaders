@@ -32,8 +32,9 @@ WEATHER = ["WETNESS_EFFECTS"]
 WALLRAIN = ["WETNESS_EFFECTS", "WETNESS_RAIN_FLOW"]
 DETAIL = ["DETAIL_MAPS", "LS_ER_DETAIL"]
 SNOWC = ["SNOW_COVER"]  # SnowCover.cpp (Bottled base: every class; Lighting / RunGrass / DistantTree read it)
+TERRSH = ["TERRAIN_SHADOWS"]  # TerrainShadows.cpp (Bottled base: every class; t60, ShadowSampling GetWorldShadow)
 WATERFX = ["WATER_EFFECTS"]  # WaterEffects.cpp (Bottled base: every class; Lighting / RunGrass caustics, Water parallax)
-ALLF = SKY + IBLF + SSGI + ER + RIG + ERAO + TERR + WEATHER + DETAIL + SNOWC + WATERFX  # every LiteShaders feature define at once
+ALLF = SKY + IBLF + SSGI + ER + RIG + ERAO + TERR + WEATHER + DETAIL + SNOWC + WATERFX + TERRSH  # every LiteShaders feature define at once
 PBRG = ["TRUE_PBR", "GRASS_LIGHTING"]  # True PBR grass technique 9 (ShaderDefines.cpp GrassDefines)
 
 # (file, [define sets]); every set compiles as both VSHADER and PSHADER
@@ -504,6 +505,7 @@ VS_CASES = {
 CS_CASES = {
     "Skylighting/UpdateProbesCS.hlsl": [[], ["LS_SKYLIGHTING_NO_SHADOW_VIS"]],
     "IBL/DiffuseIBLCS.hlsl": [[]],
+    "TerrainShadows/ShadowUpdate.cs.hlsl": [[]],
     # ERAOShadows.cpp: PostProcess::CompileCS with COMPUTESHADER
     "LiteShaders/ERAO/ERAOCS.hlsl": [["COMPUTESHADER"]],
     # ERVolumetricFog.cpp: PostProcess::CompileCS without defines
@@ -596,7 +598,8 @@ FEATURE_OFFSETS = {"grassLightingSettings": 0, "skylightingSettings": 496, "lodB
                    "lightLimitFixSettings": 176,  # LightLimitFix.cpp kLLFOffset
                    "volumetricLightingSettings": 2320,  # VolumetricLighting.cpp kVLOffset
                    "wetnessEffectsSettings": 256,  # WetnessEffects.cpp kWetnessOffset
-                   "snowCoverSettings": 1984}  # SnowCover.cpp kSnowOffset
+                   "snowCoverSettings": 1984,  # SnowCover.cpp kSnowOffset
+                   "terraOccSettings": 128}  # TerrainShadows.cpp kTerraOccOffset
 
 
 def check_feature_offsets(fxc: str) -> list[str]:
