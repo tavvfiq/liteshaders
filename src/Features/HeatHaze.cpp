@@ -430,9 +430,25 @@ private:
 
 		auto*              c = D3D::context;
 		D3D::StateBackup   backup;
-		ID3D11Buffer*      vsSaved[2]{};  // StateBackup keeps PS / CS buffers only
-		c->VSGetConstantBuffers(0, 1, &vsSaved[0]);
-		c->VSGetConstantBuffers(12, 1, &vsSaved[1]);
+		// StateBackup keeps PS / CS buffers only. Restored and released by the destructor, so the ShadersReady
+		// exception (compile failure) cannot leak the two references (review FX-7).
+		struct VsRestore
+		{
+			ID3D11Buffer* saved[2]{};
+			VsRestore()
+			{
+				D3D::context->VSGetConstantBuffers(0, 1, &saved[0]);
+				D3D::context->VSGetConstantBuffers(12, 1, &saved[1]);
+			}
+			~VsRestore()
+			{
+				D3D::context->VSSetConstantBuffers(0, 1, &saved[0]);
+				D3D::context->VSSetConstantBuffers(12, 1, &saved[1]);
+				for (auto* b : saved)
+					if (b)
+						b->Release();
+			}
+		} vsRestore;
 
 		c->OMSetRenderTargets(0, nullptr, nullptr);  // depth is read below
 		RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
@@ -485,12 +501,6 @@ private:
 		} else {
 			status = "compiling shaders";
 		}
-
-		c->VSSetConstantBuffers(0, 1, &vsSaved[0]);
-		c->VSSetConstantBuffers(12, 1, &vsSaved[1]);
-		for (auto* b : vsSaved)
-			if (b)
-				b->Release();
 	}
 
 	std::vector<Fire>                         fires;
