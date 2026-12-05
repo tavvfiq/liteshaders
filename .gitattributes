@@ -1,0 +1,2 @@
+# patches are applied with core.autocrlf=false (tools/make_patch.py, sync_cs_shaders.py): keep them LF on checkout
+tools/patches/*.patch text eol=lf

@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.32.3 (2026-12-06) - Terrain: no flat dark distant-terrain cell next to the player
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.2.
+  - A whole terrain cell next to the player could draw flat and dark with a hard straight edge (user, Enderal, Vyn).
+    Found in game: that cell was an outer-ring cell (Lighting technique MTLandLODBlend), which the engine blends into the
+    distant-terrain colour by the distance from the cell grid centre; the grid had not re-centred on the player yet
+    (walking ~100 m away and back fixed it). The blend now also fades in with the distance from the camera (none within
+    one cell, full from two), so the ground under the player keeps its textures. Distant ring cells keep their blend.
+  - PBR terrain LOD blend: the blended part's albedo took the vertex colour twice (darker GI / ambient there).
+  - Shader patch 95 (tools/patches/95-terrain-lod-blend-near-camera.patch); .gitattributes keeps tools/patches LF
+    (patch 93 had been checked out CRLF and did not apply with the tools' autocrlf=false).
+  Install: copy releases/0.32.3/LiteShaders over the previous install (restart the game). Shader change: Lighting.
+
 0.32.2 (2026-12-05) - Debug: `gi dump` writes the ER GI ground colour map
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.1.
   - Query `gi dump`: LiteShaders_dumps/gi_ground.dds (RGBA16F 128 x 128; rgb = seen albedo x a, a = seen share).

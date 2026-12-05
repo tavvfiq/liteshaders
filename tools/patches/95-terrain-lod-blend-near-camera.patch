@@ -1,0 +1,27 @@
+diff --git a/Lighting.hlsl b/Lighting.hlsl
+index 2b8da3e..4261939 100644
+--- a/Lighting.hlsl
++++ b/Lighting.hlsl
+@@ -1946,7 +1946,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #		endif
+ 	float lodBlendMask = TexLandLodBlend2Sampler.Sample(SampLandLodBlend2Sampler, 3.0.xx * input.TexCoord0.zw).x;
+ 	float lodLandFadeFactor = GetLodLandBlendMultiplier(lodBlendParameter, lodBlendMask);
+-	float lodLandBlendFactor = LODTexParams.z * input.LandBlendWeights2.w;
++	// LiteShaders: the engine weights the outer ring of loaded cells by the distance from the cell grid centre; until the
++	// grid re-centres on the player a cell next to them can be in that ring and drew flat distant-terrain colour under
++	// their feet. Also fade in with the distance from the camera (none within one cell, full from two); on a centred grid
++	// the engine weight is 0 below 6963 units from the centre and the outer edge keeps it. tools/test_terrain_lod_blend.py
++	float lodLandBlendFactor = LODTexParams.z * input.LandBlendWeights2.w * saturate((length(input.WorldPosition.xy) - 4096.0) / 4096.0);
+ 	normal.xyz = lerp(normal.xyz, float3(0, 0, 1), lodLandBlendFactor);
+ 
+ #		if !defined(TRUE_PBR)
+@@ -3896,7 +3900,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 		color.xyz = lerp(color.xyz * Color::PBRLightingScale, litLodLandColor, lodLandBlendFactor);
+ 
+ 		specularColor = lerp(specularColor * Color::PBRLightingScale, 0, lodLandBlendFactor);
+-		indirectLobeWeights.diffuse = lerp(indirectLobeWeights.diffuse * Color::PBRLightingScale, vertexColor * lodLandColor.xyz * lodLandFadeFactor, lodLandBlendFactor);
++		// LiteShaders: no vertexColor here, outputAlbedo multiplies it (it was applied twice)
++		indirectLobeWeights.diffuse = lerp(indirectLobeWeights.diffuse * Color::PBRLightingScale, lodLandColor.xyz * lodLandFadeFactor, lodLandBlendFactor);
+ 		indirectLobeWeights.specular = lerp(indirectLobeWeights.specular, 0, lodLandBlendFactor);
+ 		material.Roughness = lerp(material.Roughness, 1, lodLandBlendFactor);
+ 	}

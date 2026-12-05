@@ -1127,3 +1127,11 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   G-buffer dumps at the "post" point were not usable (targets reused by then).
 - tools/test_er_reflections.py 0/2 -> 2/2. Suite 16 files green, xmake 0 warnings, compile_test --only ERReflections 2/2.
 - 0.32.0 in game (interior): GI on vs strength 0 on one held frame: mean luma +4.3% (walls +6.5%); inject 0.12 ms GPU.
+
+## 0.32.3 (2026-12-06) - terrain LOD blend near the camera
+- In game (0.32.2, Enderal Vyn, night): hard-edged dark flat cell beside the player. draws: lit cell VS 08000001 /
+  PS 08006009 (MTLand), dark cell VS 13000001 / PS 13006029 (MTLandLODBlend). LODBlending LODTerrainBrightness changed
+  the dark cell only (flat, no gravel detail): LOD blend weight ~1. Landscape Seams off: still dark (PS 13006009).
+  User: walking ~100 m away and back fixed it (grid re-centred). uGridsToLoad=5 (profile Skyrim.ini).
+- tools/test_terrain_lod_blend.py 1/3 -> 3/3. Suite 17 files green, xmake 0 warnings.
+- 0.32.1 outdoors GPU (overlay): GI inject 0.094 ms, ground gather < 0.001 ms, deferred composite 0.257 ms.
