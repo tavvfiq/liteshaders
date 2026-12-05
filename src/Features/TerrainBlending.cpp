@@ -110,8 +110,20 @@ public:
 			if (auto* ini = RE::INISettingCollection::GetSingleton())
 				if (auto* setting = ini->GetSetting("bEnableLandFade:Display"); setting && setting->data.b) {
 					setting->data.b = false;
+					landFadeChanged = true;
 					logger::info("[TerrainBlending] bEnableLandFade turned off");
 				}
+		} else if (!enabled && landFadeOff) {
+			// review TERR-6: the feature was turned off: give the engine its land fade back (only if we took it). Keyed to
+			// the switch, not Running(): that drops in menus / loads and would flip the INI back and forth.
+			landFadeOff = false;
+			if (landFadeChanged)
+				if (auto* ini = RE::INISettingCollection::GetSingleton())
+					if (auto* setting = ini->GetSetting("bEnableLandFade:Display")) {
+						setting->data.b = true;
+						logger::info("[TerrainBlending] bEnableLandFade restored");
+					}
+			landFadeChanged = false;
 		}
 		lastTerrainPasses = std::exchange(terrainPassCount, 0u);
 	}
@@ -419,6 +431,7 @@ private:
 
 	bool          hooked = false;
 	bool          landFadeOff = false;
+	bool landFadeChanged = false;  // we turned bEnableLandFade off (restore on disable)
 	bool          renderDepth = false;
 	bool          renderTerrainDepth = false;
 	bool          renderAltTerrain = false;

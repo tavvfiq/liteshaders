@@ -139,16 +139,27 @@ public:
 				if (auto* setting = ini->GetSetting("bLandSpecular:Landscape"); setting && !setting->data.b) {
 					logger::info("[ExtendedMaterials] bLandSpecular false -> true for legacy terrain parallax");
 					setting->data.b = true;
+					landSpecularChanged = true;
 				}
 			}
 		}
-		if (!settings.EnableTerrain)
+		if (!(enabled && settings.EnableTerrain)) {
 			landSpecularSet = false;
+			if (landSpecularChanged) {  // review TERR-6: legacy terrain parallax off: the engine's value comes back
+				landSpecularChanged = false;
+				if (auto* ini = RE::INISettingCollection::GetSingleton())
+					if (auto* setting = ini->GetSetting("bLandSpecular:Landscape")) {
+						setting->data.b = false;
+						logger::info("[ExtendedMaterials] bLandSpecular restored to false");
+					}
+			}
+		}
 	}
 
 private:
 	Settings settings;
 	bool     landSpecularSet = false;
+	bool landSpecularChanged = false;  // we turned bLandSpecular on (restore when off)
 };
 
 static Feature::Registrar<ExtendedMaterials> reg;
