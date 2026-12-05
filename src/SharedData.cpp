@@ -285,8 +285,8 @@ namespace
 		const auto put = [&](std::size_t a_offset, std::initializer_list<float> a_values) {
 			std::memcpy(data.data() + a_offset, a_values.begin(), a_values.size() * sizeof(float));
 		};
-		// GrassLightingSettings @0 (Bottled GrassLighting defaults): only True PBR grass reads it (RunGrass GRASS_LIGHTING +
-		// TRUE_PBR, 0.9.1): glossiness, specular, SSS amount, override (uint 0), basic brightness, complex threshold,
+		// GrassLightingSettings @0 (Bottled GrassLighting defaults): read by both RunGrass PS paths (the replica's
+		// non-PBR path too; solid grass objects skip SSS / canopy, 0.32.5): glossiness, specular, SSS amount, override (uint 0), basic brightness, complex threshold,
 		// mid / far LOD brightness, PBR wrap, SSS balance, canopy occlusion, clump shading
 		put(0, { 20.0f, 0.5f, 1.0f, 0.0f, 1.0f, 0.03f, 1.0f, 1.0f, 0.5f, 1.0f, 0.5f, 0.5f });
 		// VolumetricLightingSettings @2320: god-ray gain 0, exponent 1 (pow(0, 0) would be NaN in the replica generate CS)

@@ -642,7 +642,8 @@ void GrassOptimizations::SetupOptimizedPass(const GrassBucket& b)
 	// BSGrassShader_SetupGeometry sets this texture's address and filter modes once the hook chain returns.
 	RE::BSGraphics::RendererShadowState::GetSingleton()->SetPSTexture(0, b.asset.diffuseTexture->rendererTexture);
 	// True PBR grass: b4 flags, PBR textures and the bucket's material window at PS b1 (Bottled SetupOptimizedPass)
-	TruePBRGrass::SetDrawFlags(b.asset.key.draw.sphereNormal, b.asset.key.draw.pbrMaterial);
+	TruePBRGrass::SetDrawFlags(b.asset.key.draw.sphereNormal, b.asset.key.draw.pbrMaterial,
+		TruePBRGrass::IsSolidGrass(b.asset.key.draw.boundCenter[2], b.asset.key.draw.modelRadius));
 	if (b.asset.key.draw.pbrMaterial) {
 		TruePBRGrass::SetTextures(static_cast<const BSLightingShaderMaterialPBR*>(b.asset.material.get()));
 		UINT materialNum = 16;

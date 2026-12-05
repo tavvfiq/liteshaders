@@ -25,7 +25,10 @@ namespace TruePBRGrass
 	// BSGrassShader::SetupMaterial (and Grass Optimizations' native path): PBR textures + constants for a PBR technique
 	void SetupMaterial(const RE::BSLightingShaderMaterialBase* a_material);
 	// b4 grass flags of the next draw (Bottled State::SetGrassFlags + GrassCanopyHeight)
-	void SetDrawFlags(bool a_sphereNormal, bool a_pbr);
+	void SetDrawFlags(bool a_sphereNormal, bool a_pbr, bool a_solid);
+	// grass-system object resting on the ground (pebbles, stones, flat leaf piles: model bound centre below 0.12 x radius;
+	// grass 0.21-0.71, DebugQuery "grass"): RunGrass lights it as a solid surface, not a thin blade
+	bool IsSolidGrass(float a_centerZ, float a_radius);
 	// Grass Optimizations pass setup: a bucket's material window is (true) / is not (false) bound at PS b1
 	void BucketBoundMaterial(bool a_bound);
 	// the property was converted to PBR grass (CS kMenuScreen marker on a BSLightingShaderMaterialPBR)

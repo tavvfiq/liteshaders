@@ -1,0 +1,79 @@
+diff --git a/RunGrass.hlsl b/RunGrass.hlsl
+index 2a846ee..0313f0f 100644
+--- a/RunGrass.hlsl
++++ b/RunGrass.hlsl
+@@ -576,7 +576,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	float3 vertexNormal = normalize(input.VertexNormal.xyz);
+ 	float3 clumpNormal = normalize(input.ClumpNormal);
+ 	float3 faceNormal = PBR::GetThinSurfaceFaceNormal(input.WorldPosition.xyz, viewDirection, vertexNormal);
+-	const bool sphereNormal = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSphereNormal) != 0;
++	// LiteShaders: solid grass objects (TruePBRGrass::IsSolidGrass) skip the blade model: no winding flip, clump bend /
++	// occlusion, canopy occlusion or light through the back (they drew at 25-50%). tools/test_grass_solid.py
++	const bool solid = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;
++	const bool sphereNormal = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSphereNormal) != 0 || solid;
+ 	// Winding keeps sidedness constant across interpolated blade normals.
+ 	if (!sphereNormal && !frontFace)
+ 		vertexNormal = -vertexNormal;
+@@ -740,7 +743,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	material.Fuzz = PBR::CreateFuzzLayer(material, grassNdotV, pbrDetail);
+ 	PBR::CacheFuzzLTC(material.Fuzz, normal, viewDirection, grassNdotV);
+ 
+-	float canopyVisibility = GrassLighting::GetCanopyVisibility(input.VertexNormal.w);
++	float canopyVisibility = solid ? 1.0 : GrassLighting::GetCanopyVisibility(input.VertexNormal.w);
+ 	float dirClumpVisibility = canopyVisibility * (sphereNormal ? 1.0 : GrassLighting::GetClumpLightVisibility(clumpNormal, SharedData::DirLightDirection.xyz));
+ 	dirDetailedShadow *= dirClumpVisibility;
+ 	dirSoftShadow *= dirClumpVisibility;
+@@ -1016,7 +1019,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	float3 clumpNormal = normalize(input.ClumpNormal);
+ 	float3 faceNormal = PBR::GetThinSurfaceFaceNormal(input.WorldPosition.xyz, viewDirection, vertexNormal);
+-	const bool sphereNormal = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSphereNormal) != 0;
++	// LiteShaders: solid grass objects (TruePBRGrass::IsSolidGrass) skip the blade model: no winding flip, clump bend /
++	// occlusion, canopy occlusion or light through the back (they drew at 25-50%). tools/test_grass_solid.py
++	const bool solid = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;
++	const bool sphereNormal = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSphereNormal) != 0 || solid;
+ 	const bool useClumpOcclusion = !sphereNormal && !complex;
+ 	// Winding keeps sidedness constant across interpolated blade normals.
+ 	if (!sphereNormal && !frontFace)
+@@ -1056,8 +1062,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 
+ 	float roughness = saturate(1.0 - specColor.w);
+ 
+-	const bool hasSubsurface = SharedData::grassLightingSettings.SubsurfaceScatteringAmount > 0.0;
+-	const float grassOpacity = 1.0 - 0.5 * saturate(SharedData::grassLightingSettings.SubsurfaceScatteringAmount);
++	const bool hasSubsurface = !solid && SharedData::grassLightingSettings.SubsurfaceScatteringAmount > 0.0;
++	const float grassOpacity = solid ? 1.0 : 1.0 - 0.5 * saturate(SharedData::grassLightingSettings.SubsurfaceScatteringAmount);
+ 
+ 	float3 vertexColor = ColorManagement::SRGBToWorking(input.Color.xyz);
+ 	float vertexAO = ColorManagement::SRGBToWorking(max(max(input.Color.r, input.Color.g), input.Color.b));
+@@ -1166,7 +1172,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ 	// Receiver opacity cannot determine whether the object blocking sunlight transmits it.
+ 	dirTransmissionShadow = min(dirTransmissionShadow, dirShadow);
+ 
+-	float canopyVisibility = GrassLighting::GetCanopyVisibility(input.VertexNormal.w);
++	float canopyVisibility = solid ? 1.0 : GrassLighting::GetCanopyVisibility(input.VertexNormal.w);
+ 	float dirClumpVisibility = canopyVisibility * (useClumpOcclusion ? GrassLighting::GetClumpLightVisibility(clumpNormal, SharedData::DirLightDirection.xyz) : 1.0);
+ 	dirDetailedShadow *= dirClumpVisibility;
+ 	dirTransmissionShadow *= dirClumpVisibility;
+@@ -1196,7 +1202,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+ #				endif
+ 
+ 	float3 reflectionAlbedo, frontTransmissionAlbedo, backTransmissionAlbedo;
+-	GrassLighting::GetSubsurfaceAlbedos(albedo, SharedData::grassLightingSettings.SubsurfaceScatteringAmount,
++	GrassLighting::GetSubsurfaceAlbedos(albedo, solid ? 0.0 : SharedData::grassLightingSettings.SubsurfaceScatteringAmount,
+ 		SharedData::grassLightingSettings.SubsurfaceBalance, reflectionAlbedo, frontTransmissionAlbedo, backTransmissionAlbedo);
+ 	float3 shineThroughAlbedo = hasSubsurface ? albedo : 0.0;
+ 	float3 transmissionRadiance;
+diff --git a/Common/Permutation.hlsli b/Common/Permutation.hlsli
+index 69a937c..bc86406 100644
+--- a/Common/Permutation.hlsli
++++ b/Common/Permutation.hlsli
+@@ -93,6 +93,8 @@ namespace Permutation
+ 		static const uint NightEyeAlly = (1 << 20);
+ 		static const uint ProjectedTextureIsSRGB = (1 << 21);
+ 		static const uint GrassPBR = (1 << 22);
++		// LiteShaders: grass-system object resting on the ground (pebbles, stones, flat leaf piles): lit as a solid surface
++		static const uint GrassSolid = (1 << 23);
+ 	}
+ 
+ 	namespace ExtraFeatureFlags

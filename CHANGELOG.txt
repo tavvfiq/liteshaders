@@ -1,6 +1,17 @@
 LiteShaders changelog
 =====================
 
+0.32.5 (2026-12-06) - Grass: pebbles, stones and flat leaf piles lit as solid objects
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.4.
+  - Grass-system pebbles drew dark (user, Enderal): RunGrass lights every grass object as a thin translucent blade
+    (SSS amount 1 = opacity 0.5, half the light leaves the back; canopy occlusion 0.5 at the base): 25-50% brightness.
+    A grass mesh whose model bound centre sits at ground level (centre z < 0.12 x radius) now gets
+    ExtraFlags::GrassSolid and is lit as a solid surface: no light through the back, no canopy occlusion, no clump
+    bend / occlusion, no winding flip. From the `grass` query in game: rocks -0.02..0.05, flat leaf piles -0.04..0.10;
+    every grass mesh 0.21-0.71 and Clovers3D 0.14 keep the blade lighting. Bucketed and engine-drawn grass both.
+  - Shader patch 96 (RunGrass.hlsl, Common/Permutation.hlsli).
+  Install: copy releases/0.32.5/LiteShaders over the previous install (restart the game). Shader change: RunGrass.
+
 0.32.4 (2026-12-06) - Debug: `grass` query lists the grass meshes and their sizes
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.3.
   - Query `grass`: Grass Optimizations' resident meshes with instances, model bound centre z / radius, canopy height,

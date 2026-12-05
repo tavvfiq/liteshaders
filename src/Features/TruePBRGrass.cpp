@@ -22,6 +22,7 @@ namespace
 	constexpr std::uint32_t kFlatLitPass = 0x5C000030;  // vanilla GrassDirOnlyFlatLit: its setup stands in for it
 	constexpr std::uint32_t kDepthPass = 0x5C00005C;    // GrassRenderDepth: never PBR
 	constexpr std::uint32_t kSphereNormalFlag = 1u << 3, kPbrFlag = 1u << 22;  // Permutation ExtraFlags
+	constexpr std::uint32_t kSolidFlag = 1u << 23;                            // ExtraFlags::GrassSolid (LiteShaders)
 
 	bool                 g_requested = false;      // render thread: inside the stand-in SetupTechnique
 	bool                 g_bucketMaterial = false;  // Grass Optimizations bound a bucket window at PS b1
@@ -156,13 +157,15 @@ namespace
 			const auto* property = a_pass && a_pass->geometry ? static_cast<const RE::BSShaderProperty*>(a_pass->geometry->GetGeometryRuntimeData().shaderProperty.get()) : nullptr;
 			// Grass Optimizations (inner or outer in the slot-6 chain) overrides both for its buckets in SetupOptimizedPass
 			g_bucketMaterial = false;
-			TruePBRGrass::SetDrawFlags(property && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting),
-				TruePBRGrass::IsPBRGrass(property));
+			bool solid = false;
 			if (a_pass && a_pass->geometry) {
 				// grass meshes are rooted at the model origin: the bound centre sits about halfway up (Bottled)
 				const auto& bound = a_pass->geometry->GetModelData().modelBound;
 				SharedData::permutation.GrassCanopyHeight = bound.center.z > 1.0f ? 2.0f * bound.center.z : std::max(bound.center.z + bound.radius, 1.0f);
+				solid = TruePBRGrass::IsSolidGrass(bound.center.z, bound.radius);
 			}
+			TruePBRGrass::SetDrawFlags(property && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting),
+				TruePBRGrass::IsPBRGrass(property), solid);
 			func(a_shader, a_pass, a_flags);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -252,11 +255,14 @@ namespace TruePBRGrass
 		g_haveConstants = true;
 	}
 
-	void SetDrawFlags(bool a_sphereNormal, bool a_pbr)
+	void SetDrawFlags(bool a_sphereNormal, bool a_pbr, bool a_solid)
 	{
 		auto& extra = SharedData::permutation.ExtraShaderDescriptor;
-		extra = (extra & ~(kSphereNormalFlag | kPbrFlag)) | (a_sphereNormal ? kSphereNormalFlag : 0u) | (a_pbr ? kPbrFlag : 0u);
+		extra = (extra & ~(kSphereNormalFlag | kPbrFlag | kSolidFlag)) | (a_sphereNormal ? kSphereNormalFlag : 0u) | (a_pbr ? kPbrFlag : 0u) |
+		        (a_solid ? kSolidFlag : 0u);
 	}
+
+	bool IsSolidGrass(float a_centerZ, float a_radius) { return a_radius > 0.0f && a_centerZ < 0.12f * a_radius; }
 
 	void BucketBoundMaterial(bool a_bound) { g_bucketMaterial = a_bound; }
 

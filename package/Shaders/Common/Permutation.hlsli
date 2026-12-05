@@ -93,6 +93,8 @@ namespace Permutation
 		static const uint NightEyeAlly = (1 << 20);
 		static const uint ProjectedTextureIsSRGB = (1 << 21);
 		static const uint GrassPBR = (1 << 22);
+		// LiteShaders: grass-system object resting on the ground (pebbles, stones, flat leaf piles): lit as a solid surface
+		static const uint GrassSolid = (1 << 23);
 	}
 
 	namespace ExtraFeatureFlags

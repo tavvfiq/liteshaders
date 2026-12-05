@@ -1140,3 +1140,10 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - In game (0.32.2, Enderal, noon): main target before / after the RunGrass technique-2 draws (1223-1249): those draws
   wrote exactly the dark stones (and the grass). Lit colour mean 0.026 vs ground 0.064.
 - Lighting compile_test (0.32.3 terrain change): 2846/2846. xmake 0 warnings.
+
+## 0.32.5 (2026-12-06) - solid grass objects
+- `grass` query in game (0.32.4): 172 meshes; centre z / radius: RockGrass01 -0.02, Rocks_Generic_01 0.00, Rocks_Snowy
+  0.05, Leafpile_Aspen_Large -0.04, Leafpile_Pineforest_03 0.04, _01 0.10, Clovers3D 0.14, tg_coast_grasspatch 0.21,
+  grass 0.21-0.71. Cut-off 0.12.
+- tools/test_grass_solid.py 1/3 -> 3/3. Suite 18 files green. compile_test --only RunGrass 1208/1208. xmake 0 warnings.
+- 0.32.3 terrain fix: user back in game on 0.32.4, no dark cell reported (not specifically re-tested).
