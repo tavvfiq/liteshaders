@@ -24,6 +24,8 @@ untested in game.
 for CS True PBR (30 mods with textures\pbr, PBR Landscapes of Vyn).
 
 ## Open bugs
+- Hang 2026-12-05 on 0.30.7: Havok broadphase spin (3 hkCpuJobThreadPool workers, main waits via FSMP hook). Not
+  LiteShaders code; delegated. docs/HANG-2026-12-05-havok-broadphase.md.
 None known. Closed 2026-12-05 (user, on 0.30.6: no longer seen in game): watery grey layer flipping with camera
 movement (likely the first-draw-camera water tiles fixed in 0.30.6), ER fog distant-ridge flicker (ER-1, 0.30.5),
 world-map flicker + Tab, grey-green faces, terrain holes, hang ~1 s after load with a cold cache. Remaining review
