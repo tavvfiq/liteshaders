@@ -102,7 +102,7 @@ findings (37, Medium / Low, none tied to a seen bug): docs/REVIEW-2026-12-05-fea
    static torch-lit inn "moving injected" should be ~0 (0.28.1 flicker fix); otherwise placed torches count as moving.
    PS cost is not in the "ER GI Volume" scope: A/B total frame time with the feature on / off.
 3. Check the riverbank water / grey layer (0.27.5 fix) and first-person hands (0.25.1).
-4. Then performance: measure per-cascade cost, A/B Shadow Cascade Cadence, INI fShadowDistance 5000 after restart.
+4. Then performance: measure per-cascade cost, INI fShadowDistance 5000 after restart.
 
 ## Known gaps
 - 0.10.0 Volumetric Lighting: untested; flicker cause still unproven (ER passes ruled out by user toggles). Not
