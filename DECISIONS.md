@@ -458,3 +458,11 @@ ExtraFlags::GrassSolid and skip blade lighting (ER grass root occlusion, sun sca
 PBR path). Chosen by the user over global grass sliders. Cut-off from the in-game `grass` query (rocks <= 0.05, leaf
 piles <= 0.10, grass >= 0.21). Risk: a grass mesh authored with its origin at mid-height could be misread as solid.
 Lesson: check which shader path a technique compiles (ShaderDefines.cpp) before editing; 0.32.5 edited dead code.
+
+## 90. ER GI sun bounce as a lit ground hemisphere (2026-12-06, 0.32.8)
+The 0.29-0.32.7 estimator treated each of 8 ground samples as radiance from one direction without its solid angle,
+15-35x below the exact irradiance (found by the clear-noon A/B: under 1% visible). Chosen: the ground as a uniform lit
+lower hemisphere with the samples' weighted mean radiance and mean normal; exact for flat ground at any height, keeps
+the colour map, shadows and slopes as averages. Lost: the per-sample direction (a lit patch on one side no longer
+lights that side more). Rejected: per-sample solid angle (dA / d^2): 8 samples are too few under a low cell (5-30% of
+the exact value at h 4-16). Unchanged: no occlusion between the cell and the ground; point lights still a fill.

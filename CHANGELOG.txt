@@ -1,6 +1,18 @@
 LiteShaders changelog
 =====================
 
+0.32.8 (2026-12-06) - ER GI Volume: the sun bounce gets its real strength
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.7.
+  - In game (Vyn, clear noon, held still): ER GI strength 1 -> 0 changed the final image by under 1%; the sun-only
+    debug view showed the bounce was there but tiny. The estimator summed each ground sample's radiance x cosine x
+    weight / 8 with no solid angle: against the exact answer for a cell over flat lit ground it was 15-35x too dark.
+  - The ground is now a lit lower hemisphere: radiance = weighted mean of the 8 samples (sun x shadow x N.L x the
+    ground colour map / pi), axis = mean ground normal. A flat lit ground gives a down-facing surface its full
+    exitance, a wall half, an up-facing surface none, at any height. Expect a visible warm / green fill on shadowed
+    walls, undersides and characters in sunlight; "Sun bounce" (default 1.0) scales it.
+  - tools/test_er_gi_math.py: new energy test against the exact values, shader mirror test.
+  Install: copy releases/0.32.8/LiteShaders over the previous install (restart the game). Shader change: ERGIInjectCS.
+
 0.32.7 (2026-12-06) - Grass: solid objects sample skylighting above the ground (pebbles at night)
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.6.
   - At night the pebbles still drew at 0.46 x the ground (in game, one held frame, linear). Live A/B: baked vertex AO

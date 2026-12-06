@@ -118,7 +118,12 @@ float SunVisibility(float3 a_positionWS)
 	return vis;
 }
 
-// tools/test_er_gi_math.py sun_bounce: 8 Vogel disk samples (radius 3 cells) rotated per world cell
+// tools/test_er_gi_math.py sun_bounce (0.32.8): the ground is a lit lower hemisphere. Its radiance is the weighted
+// mean of 8 Vogel disk samples (radius 3 cells, rotated per world cell; weight 1 / (1 + d^2 / R^2)), its axis the
+// weighted mean ground normal; a sample above the cell counts as unlit, one outside the height map is left out.
+// SH of a uniform hemisphere of radiance L below axis a: L1 = L Y1 pi (-a), L0 = L Y0 2 pi: a flat lit ground of
+// exitance E gives E to a down-facing surface, E / 2 to a wall, 0 to an up-facing one. Before 0.32.8 the samples were
+// summed without their solid angle: 15-35x too dark (1-3% of the scene in game, clear noon).
 void AddSunBounce(float3 a_p, int3 a_w, inout float4 a_shR, inout float4 a_shG, inout float4 a_shB)
 {
 	const float3 L = SharedData::DirLightDirection.xyz;  // toward the sun
@@ -129,34 +134,41 @@ void AddSunBounce(float3 a_p, int3 a_w, inout float4 a_shR, inout float4 a_shG, 
 	const float3 cellMS = a_p + CornerMS.xyz;
 	const uint   hash = ((uint)a_w.x * 73856093u) ^ ((uint)a_w.y * 19349663u) ^ ((uint)a_w.z * 83492791u);
 	const float  angle = (hash & 0xffffu) * (6.2831853 / 65536.0);
-	const float3 light = Color::DirectionalLight(SharedData::DirLightColor.xyz) * (CornerMS.w / (8.0 * 3.14159265));
+	const float3 light = Color::DirectionalLight(SharedData::DirLightColor.xyz) * (CornerMS.w / 3.14159265);
+	float  wsum = 0.0;
+	float3 radiance = 0.0;
+	float3 axis = 0.0;
 	[loop] for (uint i = 0; i < 8; i++)
 	{
 		const float r = sqrt((i + 0.5) / 8.0);
 		const float a = i * 2.39996323 + angle;
 		const float2 xy = cellMS.xy + float2(cos(a), sin(a)) * (r * R);
 		float h, hx0, hx1, hy0, hy1;
-		if (!LsERGIGround::GroundHeight(xy, h) || h >= cellMS.z)
-			continue;
-		if (!LsERGIGround::GroundHeight(xy - float2(cell, 0.0), hx0) || !LsERGIGround::GroundHeight(xy + float2(cell, 0.0), hx1) ||
+		if (!LsERGIGround::GroundHeight(xy, h) ||
+			!LsERGIGround::GroundHeight(xy - float2(cell, 0.0), hx0) || !LsERGIGround::GroundHeight(xy + float2(cell, 0.0), hx1) ||
 			!LsERGIGround::GroundHeight(xy - float2(0.0, cell), hy0) || !LsERGIGround::GroundHeight(xy + float2(0.0, cell), hy1))
-			continue;
-		const float3 n = normalize(float3(-(hx1 - hx0) / (2.0 * cell), -(hy1 - hy0) / (2.0 * cell), 1.0));
-		const float  ndl = dot(n, L);
-		if (ndl <= 0.0)
 			continue;
 		const float3 g = float3(xy, h);
 		const float3 d = g - cellMS;
-		const float  dist = length(d);
-		const float3 dir = d / dist;  // cell -> ground: where the bounce arrives from
-		const float  w = saturate(-dot(n, dir)) / (1.0 + dist * dist / (R * R));
-		const float  vis = SunVisibility(g - CornerMS.xyz + CornerWS.xyz);
-		const float4 basis = LsERGI::ProjectL1(dir, vis * ndl * w);
-		const float3 radiance = light * GroundAlbedoAt(xy);
-		a_shR += basis * radiance.r;
-		a_shG += basis * radiance.g;
-		a_shB += basis * radiance.b;
+		const float  w = 1.0 / (1.0 + dot(d, d) / (R * R));
+		wsum += w;
+		if (h >= cellMS.z)
+			continue;  // ground above the cell: unlit for it
+		const float3 n = normalize(float3(-(hx1 - hx0) / (2.0 * cell), -(hy1 - hy0) / (2.0 * cell), 1.0));
+		axis += n * w;
+		const float ndl = dot(n, L);
+		if (ndl <= 0.0)
+			continue;
+		radiance += light * GroundAlbedoAt(xy) * (SunVisibility(g - CornerMS.xyz + CornerWS.xyz) * ndl * w);
 	}
+	const float la = length(axis);
+	if (wsum <= 0.0 || la <= 0.0)
+		return;
+	radiance /= wsum;
+	const float4 basis = float4(-axis / la * (LsERGI::Y1 * 3.14159265), LsERGI::Y0 * 2.0 * 3.14159265);
+	a_shR += basis * radiance.r;
+	a_shG += basis * radiance.g;
+	a_shB += basis * radiance.b;
 }
 #endif
 

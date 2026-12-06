@@ -1188,3 +1188,9 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Why: the PS adds albedo x bounce; the G-buffer albedo here is 0.03-0.08 (rt 68), so the expected add is 1.3-2.6%
   of the scene, too small to see. Grass (blades and pebbles) draws black in the GI debug views (no debug output on
   the technique 2 path). Open: is the stored albedo that dark, or is the bounce under-scaled? Decide before proposal 1.
+
+## 0.32.8 (2026-12-06) - ER GI sun bounce energy
+- Reference check, cell over flat lit ground (exitance 1), old estimator: down-facing 0.028 / 0.070 / 0.067 at
+  h = 16 / 48 / 112 (exact 1.0), wall 0.016-0.030 (exact 0.5). New: within 5% of 1.0 / 0.5 / 0 at h = 4..112.
+- tools/test_er_gi_math.py 16/17 -> 18/18 (energy test RED first; mirror test fails on the 0.32.7 shader).
+- compile_test --only ERGI 8/8. Suite green. Untested in game.

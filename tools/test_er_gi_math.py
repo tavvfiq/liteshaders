@@ -3,6 +3,7 @@
 # Why: the HLSL cannot be unit-run offline; this pins the formulas the shader must match. Run with
 #   python -I tools/test_er_gi_math.py
 import math
+import pathlib
 import sys
 
 # ---- reference (mirror of LsERGI in ERGIVolume.hlsli) ----
@@ -74,40 +75,50 @@ def vogel(i, n, angle):
 
 
 def sun_bounce(cell, height, sun_dir, sun_color, shadow, albedo, cell_size, angle):
-    """Sunlight bounced off the ground around a cell, as L1 SH per colour channel. 8 ground samples on a disk of radius
-    3 cells; per sample: height from the zenith map (None = outside the capture -> skipped), skipped when the ground is
-    above the cell, ground normal from central differences (1-cell step), radiance sun x shadow x max(N.L, 0) x albedo /
-    pi, sent toward the cell with the ground-side cosine and the weight 1 / (1 + d^2 / R^2); sum / 8."""
+    """Sunlight bounced off the ground around a cell, as L1 SH per colour channel (0.32.8). The ground is a lit lower
+    hemisphere: its radiance is the weighted mean of 8 ground samples on a disk of radius 3 cells (sun x shadow x
+    max(N.L, 0) x albedo / pi, weight 1 / (1 + d^2 / R^2)), its axis the weighted mean ground normal. A sample outside
+    the capture (None) is left out; one above the cell counts as unlit (the cell is under the ground or an overhang).
+    The SH of a uniform hemisphere of radiance L below axis a: L1 = L x Y1 x pi x -a, L0 = L x Y0 x 2 pi, so a flat
+    lit ground of exitance E gives E to a down-facing surface, E / 2 to a vertical one and 0 to an up-facing one."""
     R = SUN_DISK_CELLS * cell_size
-    acc = [[0.0] * 4 for _ in range(3)]
+    wsum = 0.0
+    lsum = [0.0, 0.0, 0.0]
+    axis = [0.0, 0.0, 0.0]
     for i in range(SUN_SAMPLES):
         dx, dy = vogel(i, SUN_SAMPLES, angle)
         x, y = cell[0] + dx * R, cell[1] + dy * R
         h = height(x, y)
-        if h is None or h >= cell[2]:
+        if h is None:
             continue
         hx0, hx1, hy0, hy1 = height(x - cell_size, y), height(x + cell_size, y), height(x, y - cell_size), height(x, y + cell_size)
         if None in (hx0, hx1, hy0, hy1):
             continue
+        d2 = (x - cell[0]) ** 2 + (y - cell[1]) ** 2 + (h - cell[2]) ** 2
+        w = 1.0 / (1.0 + d2 / (R * R))
+        wsum += w
+        if h >= cell[2]:
+            continue
         n = (-(hx1 - hx0) / (2 * cell_size), -(hy1 - hy0) / (2 * cell_size), 1.0)
         ln = math.sqrt(sum(c * c for c in n))
         n = tuple(c / ln for c in n)
-        g = (x, y, h)
+        for k in range(3):
+            axis[k] += n[k] * w
         ndl = max(0.0, sum(a * b for a, b in zip(n, sun_dir)))
         if ndl <= 0.0:
             continue
-        vis = shadow(g)
-        d = tuple(gi - ci for gi, ci in zip(g, cell))
-        dist = math.sqrt(sum(c * c for c in d))
-        dirn = tuple(c / dist for c in d)  # cell -> ground: where the bounce comes from
-        cos_g = max(0.0, -sum(a * b for a, b in zip(n, dirn)))
-        w = cos_g / (1.0 + dist * dist / (R * R))
+        vis = shadow((x, y, h))
         for ch in range(3):
-            v = sun_color[ch] * vis * ndl * albedo[ch] / math.pi * w
-            sh = project_l1(dirn, v)
-            for k in range(4):
-                acc[ch][k] += sh[k] / SUN_SAMPLES
-    return tuple(tuple(c) for c in acc)
+            lsum[ch] += sun_color[ch] * vis * ndl * albedo[ch] / math.pi * w
+    la = math.sqrt(sum(c * c for c in axis))
+    if wsum <= 0.0 or la <= 0.0 or sum(lsum) <= 0.0:
+        return tuple((0.0, 0.0, 0.0, 0.0) for _ in range(3))
+    a = tuple(c / la for c in axis)
+    out = []
+    for ch in range(3):
+        L = lsum[ch] / wsum
+        out.append((-a[0] * L * Y1 * math.pi, -a[1] * L * Y1 * math.pi, -a[2] * L * Y1 * math.pi, L * Y0 * 2.0 * math.pi))
+    return tuple(out)
 
 
 # ---- phase 2: ground colour map (LiteShaders/ERGI/ERGIGroundCS.hlsl, ERGIInjectCS.hlsl GroundAlbedoAt) ----
@@ -305,6 +316,31 @@ def test_sun_bounce_flat_ground():
     assert buried[0] == (0.0, 0.0, 0.0, 0.0)  # cell under the ground: every sample is above it
     nomap = sun_bounce((0.0, 0.0, 0.0), lambda x, y: None, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (0.25, 0.25, 0.25), 32.0, 0.0)
     assert nomap[0] == (0.0, 0.0, 0.0, 0.0)  # outside the zenith capture
+
+
+# 0.32.8: in game (Vyn, clear noon) the bounce was 1-3% of the scene; the estimator summed radiance x cosine x weight / 8
+# with no solid angle, 15-35x below the physical irradiance. A lit flat ground of exitance 1 (sun 1, albedo 1) gives a
+# down-facing surface 1.0, a vertical one 0.5 and an up-facing one 0, at any height (the ground hemisphere).
+def test_sun_bounce_energy():
+    ground = lambda x, y: 0.0
+    lit = lambda p: 1.0
+    for h in (4.0, 16.0, 48.0, 112.0):
+        r = sun_bounce((0.0, 0.0, h), ground, (0.0, 0.0, 1.0), (1.0, 1.0, 1.0), lit, (1.0, 1.0, 1.0), 32.0, 0.3)[0]
+        assert abs(eval_l1(r, (0.0, 0.0, -1.0)) - 1.0) < 0.05, f"h={h}: down {eval_l1(r, (0.0, 0.0, -1.0)):.3f}, want 1.0"
+        assert abs(eval_l1(r, (1.0, 0.0, 0.0)) - 0.5) < 0.05, f"h={h}: side {eval_l1(r, (1.0, 0.0, 0.0)):.3f}, want 0.5"
+        assert eval_l1(r, (0.0, 0.0, 1.0)) < 0.05, f"h={h}: up-facing gets ground bounce"
+    # a 30 degree sun lights the ground at N.L 0.5; albedo scales it
+    r = sun_bounce((0.0, 0.0, 16.0), ground, (0.0, 0.866, 0.5), (1.0, 1.0, 1.0), lit, (0.2, 0.2, 0.2), 32.0, 0.3)[0]
+    assert abs(eval_l1(r, (0.0, 0.0, -1.0)) - 0.1) < 0.01
+
+
+def test_shader_sun_bounce_matches_reference():
+    """ERGIInjectCS.hlsl AddSunBounce is the hemisphere model above (0.32.8), not the per-sample radiance sum."""
+    s = (pathlib.Path(__file__).resolve().parent.parent / "package" / "Shaders" / "LiteShaders" / "ERGI" / "ERGIInjectCS.hlsl").read_text(encoding="utf-8")
+    i = s.index("void AddSunBounce(")
+    body = s[i:s.index("#endif", i)]
+    assert "radiance /= wsum;" in body and "LsERGI::Y0 * 2.0 * 3.14159265" in body and "LsERGI::Y1 * 3.14159265" in body
+    assert "ProjectL1" not in body and "8.0 * 3.14159265" not in body, "old per-sample sum still in the shader"
 
 
 def test_ground_seen():
