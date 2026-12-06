@@ -1178,3 +1178,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - City tavern interior (3:41 PM, many candles, 1934 draws): frame 20.1-20.7 ms; "Deferred lights" 0.174-0.189 ms;
   composite 0.19-0.21; ER GI Volume 0.120; ER Reflections trace 0.46-0.48 (largest LiteShaders pass here).
   Decision: proposal 2 (tiled light culling) not worth building; noted in the doc. Revisit above ~0.5 ms.
+
+## ER GI Volume sun test (2026-12-06, 0.32.7, Vyn ruins, forced clear weather, 12:00, held still)
+- `gi dump`: active, inputs point + sun; ground colour map filling (37% of 128x128 texels), colours match the place
+  (brown dirt, green grass / leaves, grey stone). Debug view 3 (sun only): the bounce irradiance is olive-brown and
+  0.30-0.40 x the scene's final luminance (wall in shadow 0.30, shadowed ground 0.40). Phase 2 works as designed.
+- Final image, strength 1 -> 0 -> 1 (linear MAIN, region means): wall -0.6%, shadowed ground -0.4%, lit ground +0.7%,
+  inside frame noise (~1%). Tonemapped screenshots identical to 0.5 / 255. The bounce does not show in game.
+- Why: the PS adds albedo x bounce; the G-buffer albedo here is 0.03-0.08 (rt 68), so the expected add is 1.3-2.6%
+  of the scene, too small to see. Grass (blades and pebbles) draws black in the GI debug views (no debug output on
+  the technique 2 path). Open: is the stored albedo that dark, or is the bounce under-scaled? Decide before proposal 1.
