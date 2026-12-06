@@ -155,7 +155,7 @@ def ground_map_inside(column, map_origin, valid, dims=128):
 
 # ---- CPU state (mirror of src/Features/ERGIVolume.cpp) ----
 DEFAULTS = {
-    "strength": 1.0, "pointBounce": 0.35, "ambientShare": 0.5, "sunBounce": 1.0, "groundAlbedo": (0.25, 0.25, 0.25),
+    "strength": 1.0, "pointBounce": 0.35, "ambientShare": 0.5, "sunBounce": 2.0, "groundAlbedo": (0.25, 0.25, 0.25),
     "ambientReplace": 0.0, "updateSlices": 8, "debugView": 0, "groundFromScreen": True,
 }
 RANGES = {
@@ -341,6 +341,14 @@ def test_shader_sun_bounce_matches_reference():
     body = s[i:s.index("#endif", i)]
     assert "radiance /= wsum;" in body and "LsERGI::Y0 * 2.0 * 3.14159265" in body and "LsERGI::Y1 * 3.14159265" in body
     assert "ProjectL1" not in body and "8.0 * 3.14159265" not in body, "old per-sample sum still in the shader"
+
+
+def test_cpp_defaults_match():
+    """ERGIVolume.cpp Settings defaults = DEFAULTS. 0.32.9: sun bounce 2.0, picked in game (Vyn, clear noon) after the
+    0.32.8 energy fix left the physical bounce at ~5% on shadowed walls under the strong vanilla ambient."""
+    cpp = (pathlib.Path(__file__).resolve().parent.parent / "src" / "Features" / "ERGIVolume.cpp").read_text(encoding="utf-8")
+    for key in ("strength", "pointBounce", "ambientShare", "sunBounce", "ambientReplace"):
+        assert f"float {key} = {DEFAULTS[key]}f;" in cpp or f"float {key} = {DEFAULTS[key]:g}f;" in cpp, f"{key} default differs"
 
 
 def test_ground_seen():

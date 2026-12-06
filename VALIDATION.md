@@ -1200,3 +1200,7 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - Physical check: lit vs shadowed ground gives sun irradiance ~1.4; ground map albedo ~0.06 -> exact wall bounce
   0.5 x 1.4 x 0.06 = 0.042 vs 0.034 measured. The bounce is now about right. It stays small because the receiver
   albedo is 0.03-0.08 and the vanilla ambient irradiance here is ~0.6 (~40% of the sun): the bounce is ~6% of it.
+
+## 0.32.9 (2026-12-06) - Sun bounce default 2.0
+- User dragged Sun bounce 1 -> 4 in game at the test spot; 2 looked good. tools/test_er_gi_math.py 18/19 -> 19/19
+  (cpp default test RED on 1.0f first). Suite green. xmake 0 warnings.

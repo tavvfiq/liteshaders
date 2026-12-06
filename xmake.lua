@@ -16,7 +16,7 @@ local commonlibsse_ng_dir = os.getenv("COMMONLIBSSE_NG_DIR") or path.join(os.scr
 includes(path.join(commonlibsse_ng_dir, "xmake.lua"))
 
 set_project("LiteShaders")
-set_version("0.32.8")
+set_version("0.32.9")
 set_license("GPL-3.0-or-later")
 
 set_languages("c++23")

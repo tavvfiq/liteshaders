@@ -292,7 +292,7 @@ public:
 		float strength = 1.0f;
 		float pointBounce = 0.35f;
 		float ambientShare = 0.5f;  // BounceAmbientShare
-		float sunBounce = 1.0f;
+		float sunBounce = 2.0f;  // 0.32.9: picked in game (the physical 1.0 is ~5% on shadowed walls under the vanilla ambient)
 		float groundAlbedo[3]{ 0.25f, 0.25f, 0.25f };
 		float ambientReplace = 0.0f;
 		int   updateSlices = 8;

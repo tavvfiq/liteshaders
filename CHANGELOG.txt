@@ -1,6 +1,14 @@
 LiteShaders changelog
 =====================
 
+0.32.9 (2026-12-06) - ER GI Volume: Sun bounce default 2.0
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.8.
+  - After the 0.32.8 energy fix the physical sun bounce was ~5% on shadowed walls in game: Enderal's dark albedos
+    (0.03-0.08 linear) and the strong vanilla ambient (~40% of the sun) hide it. User picked 2.0 in game (Vyn, clear
+    noon). Only the default changes: a saved Settings.json keeps its own "sunBounce".
+  - tools/test_er_gi_math.py: C++ defaults checked against the reference DEFAULTS.
+  Install: copy releases/0.32.9/LiteShaders over the previous install (restart the game). DLL change only.
+
 0.32.8 (2026-12-06) - ER GI Volume: the sun bounce gets its real strength
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.7.
   - In game (Vyn, clear noon, held still): ER GI strength 1 -> 0 changed the final image by under 1%; the sun-only
