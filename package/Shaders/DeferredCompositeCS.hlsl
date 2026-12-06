@@ -134,6 +134,33 @@ void SampleLsSSGI(uint2 pixCoord, float3 normalWS, out float ao, out float3 il)
 }
 #endif
 
+#if defined(LS_ER_GI)
+// LiteShaders ER GI Volume bounce for deferred pixels (src/Features/ERGIVolume.cpp, LiteShaders/ERGI/ERGIComposite.hlsli):
+// volumes at t30-t35, ER AO at t36; applied only while the composite owns it (GIParams.w bit 4, the PS skip it then)
+#	include "LiteShaders/ERGI/ERGIComposite.hlsli"
+#endif
+
+#if defined(LS_SSGI) || defined(LS_ER_GI)
+// LiteShaders: the ambient the Lighting PS added (vanilla DALC chroma x albedo, luma from MASKS.z), clamped so that
+// removing it never takes kMAIN below 0. Shared by the SSGI branch and ER GI's "ambient replace" without SSGI.
+float3 LsRebuildAmbient(float3 a_normalWS, float3 a_albedo, float a_masksZ, float3 a_diffuseColor)
+{
+	float3 directionalAmbientColor = Color::Ambient(max(0, SharedData::GetAmbient(a_normalWS))) * a_albedo;
+	directionalAmbientColor = Color::RGBToYCoCg(directionalAmbientColor);
+	directionalAmbientColor.x = a_masksZ;
+	directionalAmbientColor = max(0, Color::YCoCgToRGB(directionalAmbientColor));
+
+	float maxScale = 1.0;
+	if (directionalAmbientColor.x > 0.0)
+		maxScale = min(maxScale, a_diffuseColor.x / directionalAmbientColor.x);
+	if (directionalAmbientColor.y > 0.0)
+		maxScale = min(maxScale, a_diffuseColor.y / directionalAmbientColor.y);
+	if (directionalAmbientColor.z > 0.0)
+		maxScale = min(maxScale, a_diffuseColor.z / directionalAmbientColor.z);
+	return directionalAmbientColor * maxScale;
+}
+#endif
+
 #if defined(LS_ER_REFLECTIONS)
 // LiteShaders ER Reflections as the composite's traced term (src/Features/ERReflections.cpp Trace, before this pass):
 // rgb = the hit's kMAIN colour (pre-exposure encoded, scene space), a = hit availability (0 = keep the cube)
@@ -225,6 +252,20 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 
 	float ssgiAo = 1.0;
 
+#if defined(LS_ER_GI)
+	// ER GI Volume bounce, once per deferred pixel: x albedo (the lobe weight the PS used, scene space), occluded like
+	// the ambient: vertex AO (1 - MASKS2.x; normal grass stores its root occlusion there) and ER AO via the rig weight
+	const bool lsGIOwn = LsERGIComposite::Owns() && abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6;
+	float3     lsGIAlbedo = 0.0;
+	float      lsGIOcc = 1.0;
+	bool       lsGIDone = false;
+	[branch] if (lsGIOwn)
+	{
+		lsGIAlbedo = LsERGIComposite::Sample(positionWS.xyz, normalWS) * albedo;
+		lsGIOcc = (1.0 - Masks2Texture[dispatchID.xy].x) * lerp(1.0, LsERGIComposite::AOAt(dispatchID.xy), LiteParams::RigMisc.x);
+	}
+#endif
+
 #if defined(LS_SSGI)
 	// Bottled a4085e248^ composite SSGI block (non-IBL ambient: the composite IBL branch needs Dynamic Cubemaps)
 	uint2 lsSsgiSize;
@@ -242,27 +283,30 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 		float3 multiBounceSSGIAo = MultiBounceAO(linAlbedo, ssgiAo);
 
 		// the ambient the Lighting PS added: vanilla DALC chroma x albedo, luma from MASKS.z
-		float3 directionalAmbientColor = Color::Ambient(max(0, SharedData::GetAmbient(normalWS))) * albedo;
-		directionalAmbientColor = Color::RGBToYCoCg(directionalAmbientColor);
-		directionalAmbientColor.x = MasksTexture[dispatchID.xy].z;
-		directionalAmbientColor = max(0, Color::YCoCgToRGB(directionalAmbientColor));
-
-		float maxScale = 1.0;
-		if (directionalAmbientColor.x > 0.0)
-			maxScale = min(maxScale, diffuseColor.x / directionalAmbientColor.x);
-		if (directionalAmbientColor.y > 0.0)
-			maxScale = min(maxScale, diffuseColor.y / directionalAmbientColor.y);
-		if (directionalAmbientColor.z > 0.0)
-			maxScale = min(maxScale, diffuseColor.z / directionalAmbientColor.z);
-		directionalAmbientColor *= maxScale;
+		float3 directionalAmbientColor = LsRebuildAmbient(normalWS, albedo, MasksTexture[dispatchID.xy].z, diffuseColor);
 
 		diffuseColor = max(0.0, diffuseColor - directionalAmbientColor);
+#	if defined(LS_ER_GI)
+		[branch] if (lsGIOwn && LiteParams::GIParams.y > 0.0)  // ER GI "ambient replace": the bounce stands in for part of it
+			directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, LsERGIComposite::AmbientScale(lsGIAlbedo, directionalAmbientColor));
+#	endif
 		diffuseColor = ColorManagement::SceneColor::ScaleByLinear(diffuseColor, sqrt(multiBounceSSGIAo));
 		directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, multiBounceSSGIAo);
 		diffuseColor += directionalAmbientColor;
 		linDiffuseColor = ColorManagement::SceneToLinear(diffuseColor);
 
+#	if defined(LS_ER_GI)
+		// ER GI: the bounce takes the ambient's multi-bounce AO; SSGI replaces it where SSGI has data (never the sum)
+		[branch] if (lsGIOwn)
+		{
+			linDiffuseColor += LsERGIComposite::CombineIL(ColorManagement::SceneToLinear(lsGIAlbedo) * lsGIOcc * multiBounceSSGIAo, ssgiIl * linAlbedo);
+			lsGIDone = true;
+		}
+		else
+			linDiffuseColor += ssgiIl * linAlbedo;
+#	else
 		linDiffuseColor += ssgiIl * linAlbedo;
+#	endif
 	}
 #elif defined(SSGI)
 	if (abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6 && SharedData::ssgiSettings.Enabled != 0) {
@@ -340,6 +384,21 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 #	endif
 #elif defined(CAPSULE_SHADOWS)
 	linDiffuseColor *= capsuleVisibility.x * capsuleVisibility.y;
+#endif
+
+#if defined(LS_ER_GI)
+	// ER GI without SSGI (not compiled in, or idle this frame): add the bounce; "ambient replace" removes that share
+	// of the rebuilt ambient from kMAIN first
+	[branch] if (lsGIOwn && !lsGIDone)
+	{
+		[branch] if (LiteParams::GIParams.y > 0.0)
+		{
+			const float3 lsAmbient = LsRebuildAmbient(normalWS, albedo, MasksTexture[dispatchID.xy].z, diffuseColor);
+			const float  lsScale = LsERGIComposite::AmbientScale(lsGIAlbedo, lsAmbient);
+			linDiffuseColor = max(0.0, linDiffuseColor - ColorManagement::SceneToLinear(lsAmbient) * (1.0 - lsScale));
+		}
+		linDiffuseColor += ColorManagement::SceneToLinear(lsGIAlbedo) * lsGIOcc;
+	}
 #endif
 
 	float3 color = linDiffuseColor + specularColor;

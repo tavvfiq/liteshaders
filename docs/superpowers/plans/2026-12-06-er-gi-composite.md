@@ -49,7 +49,7 @@
   - textures `LsERGICStaticR/G/B` at t30-t32, `LsERGICMovingR/G/B` at t33-t35 (`Texture3D<float4>`), `LsERGICAO` at t36 (`Texture2D<float4>`, ER AO x = AO).
   - `bool Owns()` = `(((uint)LiteParams::GIParams.w) & 4u) != 0 && LiteParams::GIParams.x > 0.0`
   - `float3 Sample(float3 a_posMS, float3 a_n)`: static + moving volume (`LsERGI::SampleGI`, moving only when `GIMisc.w > 0.5`) x `GIParams.x`; same arguments as `LsERGIApply::Apply` uses (`CentreMS`, `StaticDims` 128x128x64, `MovingDims` 64x64x32).
-  - `float ERAO(uint2 a_px)`: `lerp(1, LsERGICAO[a_px].x, LiteParams::ERAO.x)`, 1 when t36 is unbound (width 0).
+  - `float AOAt(uint2 a_px)`: `lerp(1, LsERGICAO[a_px].x, LiteParams::ERAO.x)`, 1 when t36 is unbound (width 0).
   - `float3 CombineIL(float3 a_giLin, float3 a_ssgiLin)`: the ruling above.
 - Consumes: `LiteParams::GIParams/GIEyeMod/GIDynEyeMod/GIMisc/ERAO/RigMisc` (b13, already bound by `Composite()`).
 

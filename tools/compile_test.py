@@ -529,12 +529,14 @@ CS_CASES = {
     # and DYNAMIC_CUBEMAPS while Dynamic Cubemaps is on
     # LS_DEFERRED_LIGHTS while a deferred-lights phase is on (Features/DeferredLights.cpp CompositeWanted); LS_ER_REFLECTIONS
     # only with DYNAMIC_CUBEMAPS (ER Reflections material-aware mode, Deferred.cpp)
-    "DeferredCompositeCS.hlsl": [["COMPUTESHADER"] + d + l + s + c + g for d in ([], ["TERRAIN_BLENDING"]) for l in ([], ["ENABLE_LL"])
+    # LS_ER_GI (0.33.0): the ER GI Volume bounce in the composite (Deferred.cpp Variant erGI), every set with and without it
+    "DeferredCompositeCS.hlsl": [["COMPUTESHADER"] + d + l + s + c + g + e for d in ([], ["TERRAIN_BLENDING"]) for l in ([], ["ENABLE_LL"])
                                  for s in ([], ["LS_SSGI"]) for c in ([], ["DYNAMIC_CUBEMAPS"], ["DYNAMIC_CUBEMAPS", "LS_ER_REFLECTIONS"])
-                                 for g in ([], ["LS_DEFERRED_LIGHTS"])]
+                                 for g in ([], ["LS_DEFERRED_LIGHTS"]) for e in ([], ["LS_ER_GI"])]
     # SKYLIGHTING / IBL while those features are on (Deferred.cpp Variant, 0.19.0); not the full cross product
-    + [["COMPUTESHADER", "ENABLE_LL", "LS_SSGI", "LS_DEFERRED_LIGHTS"] + d + c + k for d in ([], ["TERRAIN_BLENDING"])
-       for c in ([], ["DYNAMIC_CUBEMAPS"], ["DYNAMIC_CUBEMAPS", "LS_ER_REFLECTIONS"]) for k in (["SKYLIGHTING"], ["IBL"], ["SKYLIGHTING", "IBL"])],
+    + [["COMPUTESHADER", "ENABLE_LL", "LS_SSGI", "LS_DEFERRED_LIGHTS"] + d + c + k + e for d in ([], ["TERRAIN_BLENDING"])
+       for c in ([], ["DYNAMIC_CUBEMAPS"], ["DYNAMIC_CUBEMAPS", "LS_ER_REFLECTIONS"]) for k in (["SKYLIGHTING"], ["IBL"], ["SKYLIGHTING", "IBL"])
+       for e in ([], ["LS_ER_GI"])],
     # DeferredLights.cpp: the light pass and its debug output pass (LS_DL_DEBUG_OUT), COMPUTESHADER, ENABLE_LL under Linear
     # Lighting, TERRAIN_BLENDING with the composite's R32_FLOAT depth view; never REVERSE_Z (forward depth + PerFrame)
     # LS_DL_PBR on the light pass (not the debug output) with "Include True PBR": ALBEDO + REFLECTANCE read / rewritten as UAVs
