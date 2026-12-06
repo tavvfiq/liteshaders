@@ -1204,3 +1204,13 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 ## 0.32.9 (2026-12-06) - Sun bounce default 2.0
 - User dragged Sun bounce 1 -> 4 in game at the test spot; 2 looked good. tools/test_er_gi_math.py 18/19 -> 19/19
   (cpp default test RED on 1.0f first). Suite green. xmake 0 warnings.
+
+## 0.33.0 (2026-12-06) - ER GI bounce in the deferred composite
+- tools/test_er_gi_composite.py (new): 12/12; each test RED first (Tasks 1-3, then the 4 review fixes).
+- compile_test: DeferredCompositeCS 132/132 (every set with and without LS_ER_GI), RunGrass 1208/1208, Lighting
+  2846/2846. Suite 19/19 files green. xmake 0 warnings.
+- Whole-branch review (fresh reviewer, opus): 0 Critical, 4 Important (fixed, RED -> GREEN), 5 Minor (deferred:
+  deferred Effect bounce, variant toggle recompile, string-level tests, duplicated volume dims).
+- Untested in game. Checks: GI debug view "GI only" unchanged; strength 0 / 2 A/B on shadowed walls at the sun spot
+  (bounce still visible; with SSGI on no doubling); perf "Deferred composite" vs 0.19-0.23 ms and frame time in a
+  grass field; torch interior: bounce on walls next to the torch.

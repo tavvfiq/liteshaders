@@ -1,6 +1,26 @@
 LiteShaders changelog
 =====================
 
+0.33.0 (2026-12-06) - ER GI Volume: the bounce moves into the deferred composite
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.9. Plan: docs/superpowers/plans/2026-12-06-er-gi-composite.md.
+  - Pixels written in the deferred pass (opaque Lighting, grass) get the GI bounce once per screen pixel in the
+    deferred composite (variant LS_ER_GI, volumes at CS t30-t35, ER AO at t36) instead of in the pixel shaders, which
+    paid 24-48 volume loads per shaded fragment under overdraw. The PS skip it while the composite owns it (LiteParams
+    GIParams.w bit 4, set per frame only when the deferred pass runs with the LS_ER_GI composite and no GI debug view
+    is on). Forward / blended / reflection draws and the GI debug views keep the PS path.
+  - With SSGI on, SSGI replaces the volume where it has light (weight = SSGI luminance / volume luminance); the volume
+    fills in where SSGI is dark. Never the sum. The bounce takes SSGI's multi-bounce AO like the ambient.
+  - Occlusion as the PS had it: the albedo holds the vertex colour (vertex AO); ER AO via the light-rig ambient
+    weight, faded to 1 where the pixel is not the surface ER AO was computed for (grass, foliage). ER grass light
+    writes its root occlusion into the grass albedo (the composite's ambient rebuild then matches MASKS.z exactly).
+  - Without SSGI the bounce is added in scene space as before (without Linear Lighting a linear add would all but
+    hide it). Ambient replace compares the occluded bounce with the ambient, as before.
+  - True PBR pixels always take the composite path (their albedo already holds the lobe weights).
+  - Whole-branch review (fresh reviewer): 4 findings fixed before release (vertex AO twice, ER AO surface match,
+    non-LL colour space, ambient replace input). Known: deferred Effect meshes now get the bounce x their own colour.
+  Install: copy releases/0.33.0/LiteShaders over the previous install (restart the game). DLL + shader change
+  (DeferredCompositeCS, Lighting, RunGrass): the shader cache rebuilds on first load.
+
 0.32.9 (2026-12-06) - ER GI Volume: Sun bounce default 2.0
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.8.
   - After the 0.32.8 energy fix the physical sun bounce was ~5% on shadowed walls in game: Enderal's dark albedos

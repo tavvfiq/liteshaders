@@ -466,3 +466,13 @@ lower hemisphere with the samples' weighted mean radiance and mean normal; exact
 the colour map, shadows and slopes as averages. Lost: the per-sample direction (a lit patch on one side no longer
 lights that side more). Rejected: per-sample solid angle (dA / d^2): 8 samples are too few under a low cell (5-30% of
 the exact value at h 4-16). Unchanged: no occlusion between the cell and the ground; point lights still a fill.
+
+## 91. ER GI bounce in the deferred composite, owned by a per-frame bit (2026-12-06, 0.33.0)
+The PS applied the volume per shaded fragment (overdraw) and outside the ambient, so SSGI and the volume summed.
+Chosen: the deferred composite applies it once per pixel; LiteParams GIParams.w bit 4 (ERGIVolume PushParams, after
+Deferred::Start) tells Lighting DEFERRED variants and RunGrass to skip it. Off with a GI debug view (views stay in the
+PS). SSGI replaces the volume where it has light (user, 2026-12-06), never adds. Occlusion travels in ALBEDO (vertex
+colour; ER grass root occlusion), not MASKS2, so the SSGI AO division is unchanged. Plain add in scene space (PS
+parity without Linear Lighting); the SSGI branch combines in linear, like SSGI's own IL. Rejected: a compile-time
+PS split (the PS cannot know per frame whether the composite runs); MASKS2.x as the bounce occlusion (Lighting's
+albedo already holds vertex AO: it darkened the bounce twice, found in review).
