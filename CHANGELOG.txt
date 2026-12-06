@@ -1,6 +1,15 @@
 LiteShaders changelog
 =====================
 
+0.33.1 (2026-12-06) - Snow Cover reaches grass-system pebbles and non-PBR grass
+  Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.33.0.
+  - In game (snowy ground, night): grass-system pebbles drew dark with no snow while rocks, fences and mushrooms
+    beside them were covered. The Snow Cover include and its ApplySnowFoliage call lived only in RunGrass's
+    GRASS_LIGHTING mains (True PBR grass); the non-PBR grass main never had them. It now applies the same foliage
+    snow (skylighting occlusion, expensive-foliage alpha test, water line) to the albedo. Blades get it too.
+  - tools/test_grass_solid.py: snow on the non-PBR path + patch 98-grass-snow-cover.
+  Install: copy releases/0.33.1/LiteShaders over the previous install (restart the game). Shader change: RunGrass.
+
 0.33.0 (2026-12-06) - ER GI Volume: the bounce moves into the deferred composite
   Author: Claude Code (claude-opus-5-5) for tavvfiq. Parent: 0.32.9. Plan: docs/superpowers/plans/2026-12-06-er-gi-composite.md.
   - Pixels written in the deferred pass (opaque Lighting, grass) get the GI bounce once per screen pixel in the

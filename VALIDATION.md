@@ -1205,6 +1205,12 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - User dragged Sun bounce 1 -> 4 in game at the test spot; 2 looked good. tools/test_er_gi_math.py 18/19 -> 19/19
   (cpp default test RED on 1.0f first). Suite green. xmake 0 warnings.
 
+## 0.33.1 (2026-12-06) - Snow Cover on non-PBR grass
+- In game 0.33.0 (screenshot, snowy ground): grass-system pebbles dark and snow-free next to snowed rocks; Snow Cover
+  enabled (query: EnableExpensiveFoliage 1). Cause: no SNOW_COVER code in the non-GRASS_LIGHTING RunGrass main.
+- tools/test_grass_solid.py 5/7 -> 7/7 (both new tests RED first). compile_test --only RunGrass 1208/1208 (sets
+  include SNOW_COVER without TRUE_PBR). Untested in game.
+
 ## 0.33.0 (2026-12-06) - ER GI bounce in the deferred composite
 - tools/test_er_gi_composite.py (new): 12/12; each test RED first (Tasks 1-3, then the 4 review fixes).
 - compile_test: DeferredCompositeCS 132/132 (every set with and without LS_ER_GI), RunGrass 1208/1208, Lighting

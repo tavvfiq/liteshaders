@@ -1419,6 +1419,15 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 }
 #		endif  // TRUE_PBR
 #	else
+// LiteShaders 0.33.1: Snow Cover for the non-PBR grass path (pebbles, blades); the include lived only under GRASS_LIGHTING
+#		if defined(SNOW_COVER)
+#			undef SNOW
+#			undef PROJECTED_UV
+#			undef SPARKLE
+#			define BASIC_SNOW_COVER
+#			include "SnowCover/SnowCover.hlsli"
+#		endif
+
 PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
@@ -1628,6 +1637,29 @@ PS_OUTPUT main(PS_INPUT input)
 #			endif
 
 	float3 albedo = baseColor.xyz * vertexColor;
+
+#			if defined(SNOW_COVER)
+	// LiteShaders 0.33.1: snow on grass-system pebbles / blades, as the GRASS_LIGHTING path does (CS Grass Lighting)
+	if (SharedData::snowCoverSettings.EnableSnowCover) {
+#				if defined(SKYLIGHTING)
+		float snowOcclusion = smoothstep(0, 0.75, skylightingDiffuse) * 0.55;
+#				else
+		float snowOcclusion = 0.55;
+#				endif
+		if (SharedData::snowCoverSettings.EnableExpensiveFoliage) {
+			float rx;
+			float ry;
+			TexBaseSampler.GetDimensions(rx, ry);
+			if (complex) {
+				snowOcclusion = max(snowOcclusion, 1 - TexBaseSampler.SampleBias(SampBaseSampler, float2(input.TexCoord.x, input.TexCoord.y * 0.5 - 0.5 / ry), SharedData::MipBias).a);
+			} else {
+				snowOcclusion = max(snowOcclusion, 1 - TexBaseSampler.SampleBias(SampBaseSampler, input.TexCoord.xy - float2(0, 1. / ry), SharedData::MipBias).a);
+			}
+		}
+		snowOcclusion *= saturate(input.WorldPosition.z - SharedData::GetWaterData(input.WorldPosition.xyz).w);
+		SnowCover::ApplySnowFoliage(albedo, float3(input.TexCoord.xy, normal.z * 0.5 + 0.5), input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, snowOcclusion, length(input.WorldPosition.xyz), 1.0);
+	}
+#			endif
 
 #			if defined(LS_ER_GRASS_LIGHT)
 	// ER grass occlusion: blades shade each other toward the root, and the mesh's baked vertex occlusion (divided

@@ -79,6 +79,23 @@ def test_solid_skylighting_sample_lifted():
     assert "const bool lsSolidSky = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassSolid) != 0;" in s
 
 
+def test_normal_grass_path_has_snow_cover():
+    # 0.33.1: pebbles / blades on the non-PBR grass path (the third main, no GRASS_LIGHTING) never got Snow Cover: the
+    # include and the ApplySnowFoliage call lived only in the GRASS_LIGHTING mains (user, snowy ground, 2026-12-06)
+    g = read(SHADERS / "RunGrass.hlsl")
+    m = g.index("PS_OUTPUT main(PS_INPUT input)" + chr(10))  # the third main (no SV_IsFrontFace)
+    head = g[g.rindex("#" + chr(9) + "else", 0, m):m]
+    assert "SnowCover/SnowCover.hlsli" in head and "defined(SNOW_COVER)" in head
+    body = g[m:]
+    i = body.index("SnowCover::ApplySnowFoliage(albedo")
+    assert body.index("float3 albedo = baseColor.xyz * vertexColor;") < i < body.index("psout.Albedo")
+
+
+def test_snow_patch_recorded():
+    p = read(ROOT / "tools" / "patches" / "98-grass-snow-cover.patch")
+    assert "RunGrass.hlsl" in p and "ApplySnowFoliage" in p
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
