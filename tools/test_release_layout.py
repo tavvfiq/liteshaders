@@ -16,8 +16,16 @@ NV = "Shaders/LiteShaders/NVIDIA/nvngx_dlss.dll"
 
 
 def test_layout_requires_nvngx():
-    missing, stray = pr.layout_problems(ROOT / "releases" / "0.28.2" / "LiteShaders")
-    assert NV in missing, missing
+    # own tree: releases/ is gitignored and pruned, so an old snapshot (0.28.2, pre-NVIDIA) may be gone
+    assert NV in pr.REQUIRED
+    with tempfile.TemporaryDirectory() as d:
+        tree = pathlib.Path(d) / "LiteShaders"
+        for r in pr.REQUIRED:
+            if r != NV:
+                (tree / r).parent.mkdir(parents=True, exist_ok=True)
+                (tree / r).write_bytes(b"x")
+        missing, stray = pr.layout_problems(tree)
+    assert missing == [NV], missing
     assert not stray, stray
 
 
