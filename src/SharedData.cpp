@@ -411,6 +411,9 @@ namespace SharedData
 
 	const std::array<ID3D11ShaderResourceView*, 2>& LLFLocalShadowViews() { return g_llfShadowViews; }
 
+	std::array<ID3D11ShaderResourceView*, 6> ERGIViews() { return g_ergiViews; }
+	ID3D11ShaderResourceView*                ERAOView() { return g_eraoView; }
+
 	void SetERAOView(ID3D11ShaderResourceView* a_view)
 	{
 		g_eraoView = a_view;

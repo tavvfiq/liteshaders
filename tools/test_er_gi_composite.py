@@ -50,6 +50,25 @@ def test_compile_sets_cover_er_gi():
     assert "LS_ER_GI" in ct[i:i + 2500]
 
 
+def test_cpp_variant_and_bindings():
+    d = read(SRC / "Deferred.cpp")
+    assert "bool          erGI = false;" in d and 'emplace_back("LS_ER_GI", "")' in d
+    assert "kERGICompositeSlot = 30" in d and "kERAOCompositeSlot = 36" in d
+    assert d.count("kERGICompositeSlot") >= 3, "constant, bind, unbind"
+    assert d.count("kERAOCompositeSlot") >= 3, "constant, bind, unbind"
+    assert "bool CompositeAppliesGI()" in d and "bool CompositeAppliesGI();" in read(SRC / "Deferred.h")
+    sd = read(SRC / "SharedData.h")
+    assert "ERGIViews();" in sd and "ERAOView();" in sd
+
+
+def test_ownership_bit():
+    g = read(SRC / "Features" / "ERGIVolume.cpp")
+    assert "bool ERGIVolume_CompositeWanted()" in g
+    i = g.index("void PushParams(bool a_active)")
+    body = g[i:i + 1500]
+    assert "Deferred::CompositeAppliesGI()" in body and "s.debugView == 0" in body and "4u" in body
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

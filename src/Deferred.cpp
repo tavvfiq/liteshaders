@@ -66,6 +66,7 @@ void ERGIVolume_GatherGround(ID3D11ShaderResourceView* a_albedo, ID3D11ShaderRes
 bool                                     Skylighting_CompositeActive();  // Features/Skylighting.cpp
 std::array<ID3D11ShaderResourceView*, 3> Skylighting_CompositeSRVs();    // probes, coverage, zenith
 bool                                     IBL_CompositeActive();          // Features/IBL.cpp
+bool                                     ERGIVolume_CompositeWanted();   // Features/ERGIVolume.cpp: enabled, not failed
 ID3D11ShaderResourceView*                IBL_CompositeSkySRV();
 
 namespace
@@ -84,6 +85,8 @@ namespace
 	constexpr UINT kSSGISlot = 25;  // composite CS t25-t27: past every Bottled composite slot (t0-t24), NRD SSGI keeps t9/t10
 	constexpr UINT kSkylightingCoverageSlot = 18;  // composite CS t18 coverage, t19 zenith (SKYLIGHTING_COVERAGE_REGISTER, Bottled)
 	constexpr UINT kERReflectionsSlot = 29;   // composite CS t29: ER Reflections trace (LS_ER_REFLECTIONS, material-aware mode)
+	constexpr UINT kERGICompositeSlot = 30;   // composite CS t30-t35: ER GI volumes, static R G B then moving R G B (LS_ER_GI)
+	constexpr UINT kERAOCompositeSlot = 36;   // composite CS t36: ER AO (LS_ER_GI occlusion; null = AO 1 in the shader)
 	constexpr UINT kDeferredLightsSlot = 28;  // composite CS t28: the deferred light pass's specular (LS_DEFERRED_LIGHTS)
 
 	struct GBufferTarget
@@ -299,6 +302,7 @@ public:
 	}
 
 	bool InPass() const { return inPass; }
+	bool AppliesGI() const { return inPass && cs && ready.erGI; }
 	bool Usable() const { return enabled && !failed && hooksInstalled && endHookInstalled; }
 
 	bool endHookInstalled = false;
@@ -413,6 +417,12 @@ private:
 		ID3D11ShaderResourceView* lightsSpecular = ready.deferredLights ? DeferredLights::SpecularSRV() : nullptr;
 		c->CSSetShaderResources(kDeferredLightsSlot, 1, &lightsSpecular);  // t28 (null = the pass did not run: adds 0)
 		c->CSSetShaderResources(kERReflectionsSlot, 1, &erReflections);    // t29 (null = not traced: the cube stays)
+		if (ready.erGI) {  // ER GI: the PS volumes at t30-t35 and ER AO at t36 (the shader adds nothing unless GIParams.w owns it)
+			const auto gi = SharedData::ERGIViews();
+			ID3D11ShaderResourceView* ao = SharedData::ERAOView();
+			c->CSSetShaderResources(kERGICompositeSlot, static_cast<UINT>(gi.size()), gi.data());
+			c->CSSetShaderResources(kERAOCompositeSlot, 1, &ao);
+		}
 		ID3D11UnorderedAccessView* uavs[3]{ main.uav, normals.uav, motion.uav };
 		c->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
 		c->CSSetShader(cs.Get(), nullptr, 0);
@@ -427,6 +437,10 @@ private:
 		c->CSSetShaderResources(kSSGISlot, static_cast<UINT>(ssgi.size()), nullSrvs);  // outside StateBackup's CS t0-t17
 		c->CSSetShaderResources(kDeferredLightsSlot, 1, nullSrvs);
 		c->CSSetShaderResources(kERReflectionsSlot, 1, nullSrvs);
+		if (ready.erGI) {
+			c->CSSetShaderResources(kERGICompositeSlot, 6, nullSrvs);
+			c->CSSetShaderResources(kERAOCompositeSlot, 1, nullSrvs);
+		}
 		c->CSSetShaderResources(kSkylightingCoverageSlot, 2, nullSrvs);
 		c->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
 		ERGIVolume_GatherGround(D3D::GetTarget(kAlbedo).srv, depth);  // ER GI: the ground's colour for next frame's sun bounce
@@ -506,6 +520,7 @@ private:
 		bool          erReflections = false;    // LS_ER_REFLECTIONS: ER Reflections material-aware mode (t29; needs DYNAMIC_CUBEMAPS)
 		bool          skylighting = false;      // SKYLIGHTING: the Skylighting feature is on (forward gets it too)
 		bool          ibl = false;              // IBL: the IBL feature is on (the shader drops it without DYNAMIC_CUBEMAPS)
+		bool          erGI = false;             // LS_ER_GI: ER GI Volume on; the composite adds the bounce (t30-t36)
 		std::uint32_t generation = 0;      // hot reload
 		bool          operator==(const Variant&) const = default;
 	};
@@ -522,7 +537,7 @@ private:
 		engineDepth->GetDesc(&desc);
 		const Variant want{ LinearLighting::Active(), ReverseZ::Active() || desc.Format == DXGI_FORMAT_R32_FLOAT, ScreenSpaceGI_Deferred::CompositeWanted(),
 			DynamicCubemaps::Active(), DeferredLights::CompositeWanted(), DynamicCubemaps::Active() && ERReflections_CompositeWanted(), Skylighting_CompositeActive(), IBL_CompositeActive(),
-			ShaderCompiler::Generation() };
+			ERGIVolume_CompositeWanted(), ShaderCompiler::Generation() };
 		if (want == ready && cs)
 			return true;
 		if (compiling.load())
@@ -550,6 +565,8 @@ private:
 			req.defines.emplace_back("SKYLIGHTING", "");
 		if (want.ibl)
 			req.defines.emplace_back("IBL", "");
+		if (want.erGI)
+			req.defines.emplace_back("LS_ER_GI", "");
 		ShaderCompiler::Enqueue([this, req = std::move(req), want]() {
 			ComPtr<ID3D11ComputeShader> next;
 			auto code = ShaderCompiler::Compile(req);
@@ -557,8 +574,8 @@ private:
 				std::scoped_lock lock(compileLock);
 				pending = std::move(next);
 				pendingVariant = want;
-				logger::info("[Deferred] composite ready (ENABLE_LL {}, float depth {}, SSGI {}, Dynamic Cubemaps {}, deferred lights {}, ER Reflections {}, Skylighting {}, IBL {})",
-					want.linear, want.floatDepth, want.ssgi, want.dynamicCubemaps, want.deferredLights, want.erReflections, want.skylighting, want.ibl);
+				logger::info("[Deferred] composite ready (ENABLE_LL {}, float depth {}, SSGI {}, Dynamic Cubemaps {}, deferred lights {}, ER Reflections {}, Skylighting {}, IBL {}, ER GI {})",
+					want.linear, want.floatDepth, want.ssgi, want.dynamicCubemaps, want.deferredLights, want.erReflections, want.skylighting, want.ibl, want.erGI);
 			} else {
 				std::scoped_lock lock(compileLock);
 				pendingFailed = true;
@@ -599,7 +616,7 @@ private:
 	const char* status = "waiting for the first world frame";
 
 	ComPtr<ID3D11ComputeShader> cs;
-	Variant                     ready{}, lastFailed{ false, false, false, false, false, false, false, false, ~0u };
+	Variant                     ready{}, lastFailed{ false, false, false, false, false, false, false, false, false, ~0u };
 	std::mutex                  compileLock;
 	ComPtr<ID3D11ComputeShader> pending;
 	Variant                     pendingVariant{};
@@ -627,6 +644,7 @@ namespace Deferred
 
 	bool Enabled() { return Self().Usable(); }
 	bool InPass() { return Self().InPass(); }
+	bool CompositeAppliesGI() { return Self().Usable() && Self().AppliesGI(); }
 
 	bool WaterHistoryOurs()
 	{

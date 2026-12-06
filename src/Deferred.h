@@ -21,6 +21,10 @@ namespace Deferred
 
 	bool Enabled();  // switch on, hooks verified, not failed (the precompile queues deferred variants)
 	bool InPass();   // between Start and End: BeginTechnique adds PixelBit to the lookup (Bottled deferredPass)
+	// ER GI Volume (0.33.0): this frame's deferred pass runs and its composite carries LS_ER_GI, so the composite adds the
+	// bounce for deferred pixels and the PS skip it (ERGIVolume.cpp PushParams, LiteParams GIParams.w bit 4). Valid
+	// after Start (Hooks.cpp calls Start before Feature::PrepassAll).
+	bool CompositeAppliesGI();
 
 	// Hooks.cpp Main_RenderWorld_Start, once per main world pass, around Feature::PrepassAll (Bottled StartDeferred:
 	// slot swap, then PrepassPasses, then OverrideBlendStates)

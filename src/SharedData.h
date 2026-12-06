@@ -124,6 +124,10 @@ namespace SharedData
 	// textures whenever it has no result, so the slots never read an unbound view.
 	inline constexpr UINT kERGISlot = 24;
 	void SetERGIViews(const std::array<ID3D11ShaderResourceView*, 6>& a_views);
+	// the views as last set (the deferred composite binds the same volumes at CS t30-t35, Deferred.cpp)
+	std::array<ID3D11ShaderResourceView*, 6> ERGIViews();
+	// the ER AO view as last set (nullptr = ER AO never ran; the composite reads AO 1 then, ERGIComposite.hlsli)
+	ID3D11ShaderResourceView* ERAOView();
 	// LLF local shadow cache views as last set (t102 depth array, t103 light data), for compute passes that need them.
 	const std::array<ID3D11ShaderResourceView*, 2>& LLFLocalShadowViews();
 

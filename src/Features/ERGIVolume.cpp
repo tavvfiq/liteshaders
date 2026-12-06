@@ -12,6 +12,7 @@
 #include "Features/LinearLighting.h"
 
 #include "D3D.h"
+#include "Deferred.h"
 #include "Feature.h"
 #include "PerfOverlay.h"
 #include "PostProcess.h"
@@ -720,10 +721,13 @@ private:
 
 	void PushParams(bool a_active)
 	{
-		const auto&                 s = settings;
+		const auto& s = settings;
+		// GIParams.w bit 4 (0.33.0): the deferred composite adds the bounce this frame, so the Lighting (DEFERRED) / RunGrass
+		// PS skip it (LsERGIApply::CompositeOwns). Off while a debug view is on: the views stay on the PS path.
+		const std::uint32_t ownedBit = a_active && s.debugView == 0 && Deferred::CompositeAppliesGI() ? 4u : 0u;
 		const std::array<float, 16> p{
 			eyeMod[0], eyeMod[1], eyeMod[2], kCell,                                                                          // GIEyeMod
-			a_active ? s.strength : 0.0f, s.ambientReplace, static_cast<float>(s.debugView), static_cast<float>(inputBits),  // GIParams
+			a_active ? s.strength : 0.0f, s.ambientReplace, static_cast<float>(s.debugView), static_cast<float>(inputBits | ownedBit),  // GIParams
 			dynEyeMod[0], dynEyeMod[1], dynEyeMod[2], kDynCell,                                                              // GIDynEyeMod
 			s.pointBounce, s.ambientShare, s.sunBounce, MovingLive(a_active) ? 1.0f : 0.0f,                                  // GIMisc
 		};
@@ -856,6 +860,13 @@ namespace ERGIVolume
 	}
 	std::vector<std::string> DebugLines() { return Feature::Registrar<ERGIVolumeFeature>::instance.DebugLines(); }
 	ID3D11Texture2D*         GroundMap() { return Feature::Registrar<ERGIVolumeFeature>::instance.GroundTexture(); }
+}
+
+// src/Deferred.cpp ShadersReady: the composite compiles its LS_ER_GI variant while the feature is on
+bool ERGIVolume_CompositeWanted()
+{
+	auto& f = Feature::Registrar<ERGIVolumeFeature>::instance;
+	return f.enabled && !f.failed;
 }
 
 // src/Deferred.cpp Composite, after its dispatch (phase 2 ground colour)
