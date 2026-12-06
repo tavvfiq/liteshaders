@@ -69,6 +69,28 @@ def test_ownership_bit():
     assert "Deferred::CompositeAppliesGI()" in body and "s.debugView == 0" in body and "4u" in body
 
 
+def test_ps_skip_when_composite_owns():
+    a = read(SHADERS / "LiteShaders" / "ERGI" / "ERGIApply.hlsli")
+    assert "bool CompositeOwns()" in a
+    l = read(SHADERS / "Lighting.hlsl")
+    i = l.index("// ER GI Volume: one bounce")
+    assert "defined(DEFERRED)" in l[i:i + 1200] and "LsERGIApply::CompositeOwns()" in l[i:i + 1200]
+    g = read(SHADERS / "RunGrass.hlsl")
+    assert g.count("LsERGIApply::CompositeOwns()") >= 2, "PBR grass + normal grass"
+
+
+def test_grass_writes_occlusion_for_composite():
+    g = read(SHADERS / "RunGrass.hlsl")
+    assert "psout.Masks2 = float4(1.0 - erGrassOcclusion" in g
+
+
+def test_patch_recorded():
+    p = read(ROOT / "tools" / "patches" / "97-er-gi-composite.patch")
+    for f in ("DeferredCompositeCS.hlsl", "Lighting.hlsl", "RunGrass.hlsl"):
+        assert f in p, f
+    assert "CompositeOwns" in p and "LsERGIComposite" in p
+
+
 if __name__ == "__main__":
     failed = 0
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

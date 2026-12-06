@@ -830,9 +830,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #				endif
 #				if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
 #					if defined(LS_ER_AO)
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
 #					else
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
 #					endif
 #				endif
 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
@@ -1309,9 +1313,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #				endif
 #				if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
 #					if defined(LS_ER_AO)
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
 #					else
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
 #					endif
 #				endif
 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
@@ -1605,9 +1613,13 @@ PS_OUTPUT main(PS_INPUT input)
 #			endif
 #			if defined(LS_ER_GI)  // ER GI Volume bounce (LiteShaders/ERGI/ERGIApply.hlsli), kept out of the ambient MASKS.z reads
 #				if defined(LS_ER_AO)
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, erAOShadow.x);
 #				else
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
+	float3 lsGI = 0.0;
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it (grass always writes the G-buffer)
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, normal, 1.0);
 #				endif
 #			endif
 	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
@@ -1655,7 +1667,13 @@ PS_OUTPUT main(PS_INPUT input)
 
 	psout.Albedo = float4(albedo, 1);
 	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
+#			if defined(LS_ER_GRASS_LIGHT)
+	// 0.33.0: the root + vertex occlusion for the deferred composite's ER GI bounce (it multiplies by 1 - MASKS2.x); the
+	// ambient above already carries it, so the composite's SSGI AO division stays consistent
+	psout.Masks2 = float4(1.0 - erGrassOcclusion, 0, 0, 0);
+#			else
 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
+#			endif
 #		endif
 
 #		if !defined(RENDER_DEPTH)

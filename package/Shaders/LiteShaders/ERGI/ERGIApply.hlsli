@@ -40,6 +40,11 @@ namespace LsERGIApply
 
 	float Luminance(float3 a_c) { return dot(a_c, float3(0.2126, 0.7152, 0.0722)); }
 
+	// 0.33.0: the deferred composite adds the bounce for deferred pixels this frame (GIParams.w bit 4, ERGIVolume.cpp
+	// PushParams; LiteShaders/ERGI/ERGIComposite.hlsli). Lighting DEFERRED variants and RunGrass (grass always writes the
+	// G-buffer) skip Apply then, so a pixel gets the bounce once. Never set while a GI debug view is on.
+	bool CompositeOwns() { return (((uint)LiteParams::GIParams.w) & 4u) != 0; }
+
 	// One bounce at camera-relative a_posMS for normal a_n (static + moving volumes), x strength, x ER AO through the
 	// rig ambient weight (a_ao = 1 without ER AO). a_ambient: the vanilla ambient, scaled toward what the bounce
 	// already brings by GIParams.y ("ambient replace").

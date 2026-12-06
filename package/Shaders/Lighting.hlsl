@@ -3734,9 +3734,17 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// ER GI Volume: one bounce of point / sun light (LiteShaders/ERGI/ERGIApply.hlsli); added next to the ambient below,
 	// never into it, so MASKS.z keeps describing the vanilla ambient the deferred composite rebuilds
 #		if defined(LS_ER_AO)
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, erAOShadow.x);
+	float3 lsGI = 0.0;
+#			if defined(DEFERRED)
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it
+#			endif
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, erAOShadow.x);
 #		else
-	const float3 lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, 1.0);
+	float3 lsGI = 0.0;
+#			if defined(DEFERRED)
+	[branch] if (!LsERGIApply::CompositeOwns())  // 0.33.0: the deferred composite adds it
+#			endif
+		lsGI = LsERGIApply::Apply(directionalAmbientColor, input.WorldPosition.xyz, ambientNormal, 1.0);
 #		endif
 #	endif
 
