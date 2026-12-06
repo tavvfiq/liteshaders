@@ -1163,3 +1163,8 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
 - In game 0.32.6, night, camera held (ground 0.0116-0.0119 across shots): pebble / ground linear 0.46; grassVertexAO 0
   -> 0.76; Skylighting minDiffuseVisibility 1.0 -> 0.71; both -> 1.20; restored -> 0.53. Settings restored.
 - tools/test_grass_solid.py 4/5 -> 5/5. Suite green. compile_test --only RunGrass 1208/1208.
+- In game 0.32.7 (2026-12-06, 12:02 AM, a different pebble patch, fog): loaded clean. Dark stones read reddish-brown
+  (their texture) instead of navy-black. Pebble / ground linear 0.52-0.61 (two base shots; the dark mask also takes
+  ground crevices, 14% of the lower frame). Skylighting minDiffuseVisibility 1.0 now adds 8% (0.61 -> 0.66) where it
+  added 34% on 0.32.6 (0.53 -> 0.71): the in-ground skylighting sample is fixed. Remaining darkness = baked vertex AO
+  + darker albedo, as intended. Confirmed in game.
