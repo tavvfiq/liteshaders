@@ -1175,3 +1175,6 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   ER GI Volume 0.080; LightLimitFix prepass 0.020. LLF clusters 40x23x32 for 2560x1440 (64 px, log).
 - The whole light pass (sun included) is 0.8% of the frame, so per-tile culling could save at most ~0.17 ms here.
   City and open exterior still to measure.
+- City tavern interior (3:41 PM, many candles, 1934 draws): frame 20.1-20.7 ms; "Deferred lights" 0.174-0.189 ms;
+  composite 0.19-0.21; ER GI Volume 0.120; ER Reflections trace 0.46-0.48 (largest LiteShaders pass here).
+  Decision: proposal 2 (tiled light culling) not worth building; noted in the doc. Revisit above ~0.5 ms.
