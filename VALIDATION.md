@@ -1194,3 +1194,9 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   h = 16 / 48 / 112 (exact 1.0), wall 0.016-0.030 (exact 0.5). New: within 5% of 1.0 / 0.5 / 0 at h = 4..112.
 - tools/test_er_gi_math.py 16/17 -> 18/18 (energy test RED first; mirror test fails on the 0.32.7 shader).
 - compile_test --only ERGI 8/8. Suite green. Untested in game.
+- In game 0.32.8 (same spot, clear noon): loaded clean. Sun-only debug bounce irradiance 0.0675 frame mean (0.32.7:
+  0.0302), wall 0.034. Strength is live (debug x4 at strength 4). Final image, wall in shadow: strength 1 -> 4 = 0.0326
+  -> 0.0374 (+15%), so ~+5% per unit; on/on frame noise ~3% (camera sway), so strength 1 vs 0 was not resolvable.
+- Physical check: lit vs shadowed ground gives sun irradiance ~1.4; ground map albedo ~0.06 -> exact wall bounce
+  0.5 x 1.4 x 0.06 = 0.042 vs 0.034 measured. The bounce is now about right. It stays small because the receiver
+  albedo is 0.03-0.08 and the vanilla ambient irradiance here is ~0.6 (~40% of the sun): the bounce is ~6% of it.
