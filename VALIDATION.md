@@ -1168,3 +1168,10 @@ ocksgrass01.dds; "Tamrielic Grass for ENB Complex Grass" tg_dirt_pebbles.nif.
   ground crevices, 14% of the lower frame). Skylighting minDiffuseVisibility 1.0 now adds 8% (0.61 -> 0.66) where it
   added 34% on 0.32.6 (0.53 -> 0.71): the in-ground skylighting sample is fixed. Remaining darkness = baked vertex AO
   + darker albedo, as intended. Confirmed in game.
+
+## Deferred Lights cost, interior (2026-12-06, 0.32.7, for the ER frame takeaways doc, proposal 2 step 1)
+- Tavern interior, candles / wall sconces, 2560x1440, Deferred Lights sun + points + shadowed + True PBR on.
+  Three `perf` reads: frame 21.3-21.6 ms; "Deferred lights" GPU 0.173 ms (all three); "Deferred composite" 0.19-0.23;
+  ER GI Volume 0.080; LightLimitFix prepass 0.020. LLF clusters 40x23x32 for 2560x1440 (64 px, log).
+- The whole light pass (sun included) is 0.8% of the frame, so per-tile culling could save at most ~0.17 ms here.
+  City and open exterior still to measure.
