@@ -80,8 +80,43 @@ def test_ps_skip_when_composite_owns():
 
 
 def test_grass_writes_occlusion_for_composite():
+    # review 0.33.0 #1: ALBEDO carries the occlusion (Lighting's albedo carries vertex AO the same way); MASKS2 keeps
+    # vertex AO so the SSGI division is unchanged
     g = read(SHADERS / "RunGrass.hlsl")
-    assert "psout.Masks2 = float4(1.0 - erGrassOcclusion" in g
+    assert "psout.Albedo = float4(albedo * erGrassOcclusion, 1);" in g
+    assert "psout.Masks2 = float4(1.0 - erGrassOcclusion" not in g
+
+
+def test_bounce_not_occluded_by_vertex_ao_twice():
+    # review #1: the albedo already holds vertexColor (vertex AO), so the bounce must not read MASKS2.x
+    cs = read(SHADERS / "DeferredCompositeCS.hlsl")
+    i = cs.index("lsGIOcc = ", cs.index("lsGIAlbedo = LsERGIComposite::Sample("))  # the assignment, not the declaration
+    assert "Masks2Texture" not in cs[i:cs.index(";", i)]
+
+
+def test_er_ao_surface_match():
+    # review #2: ER AO comes from the pre-opaque depth copy; a pixel that is not that surface reads AO 1 (as LsERAO::Get)
+    inc = read(SHADERS / "LiteShaders" / "ERGI" / "ERGIComposite.hlsli")
+    i = inc.index("float AOAt(")
+    body = inc[i:inc.index("// SSGI replaces", i)]
+    assert "a_depth" in body and "SharedData::GetScreenDepth(" in body and "LiteParams::ERAO.z" in body
+    assert "sceneDepth > 0.0" in body
+
+
+def test_plain_add_in_scene_space():
+    # review #3: without SSGI the PS added the bounce in scene space; the composite adds it there too (identity under LL)
+    cs = read(SHADERS / "DeferredCompositeCS.hlsl")
+    i = cs.index("ER GI without SSGI")
+    blk = cs[i:i + 1600]
+    assert "ColorManagement::LinearToScene(linDiffuseColor)" in blk
+    assert "linDiffuseColor = ColorManagement::SceneToLinear(" in blk
+
+
+def test_ambient_replace_uses_occluded_bounce():
+    # review #4: the PS compared gi * ao with the (occluded) ambient
+    cs = read(SHADERS / "DeferredCompositeCS.hlsl")
+    assert cs.count("AmbientScale(lsGIAlbedo * lsGIOcc,") == 2
+    assert "AmbientScale(lsGIAlbedo," not in cs
 
 
 def test_patch_recorded():

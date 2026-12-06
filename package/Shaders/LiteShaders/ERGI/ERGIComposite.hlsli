@@ -47,14 +47,19 @@ namespace LsERGIComposite
 		return gi * LiteParams::GIParams.x;
 	}
 
-	// ER AO at the pixel with its strength (LsERAO::Get without the surface match: the composite reads the surface itself)
-	float AOAt(uint2 a_px)
+	// ER AO at the pixel with its strength, as LsERAO::Get: ER AO is computed from the depth copy taken before the
+	// opaque pass (no alpha-tested grass / foliage), so a pixel that is not the surface it stored (z = view depth / 1000)
+	// reads AO 1; a_depth = the composite's device depth. Null view (ER AO never ran) = AO 1.
+	float AOAt(uint2 a_px, float a_depth)
 	{
 		uint w, h;
 		LsERGICAO.GetDimensions(w, h);
 		[branch] if (w == 0)
 			return 1.0;
-		return lerp(1.0, LsERGICAO[a_px].x, LiteParams::ERAO.x);
+		const float4 v = LsERGICAO.Load(int3(a_px, 0));
+		const float  sceneDepth = v.z * 1000.0;
+		const float  match = sceneDepth > 0.0 ? saturate(1.0 - abs(SharedData::GetScreenDepth(a_depth) - sceneDepth) / max(LiteParams::ERAO.z * sceneDepth, 1.0)) : 0.0;
+		return lerp(1.0, lerp(1.0, v.x, LiteParams::ERAO.x), match);
 	}
 
 	// SSGI replaces the volume where it has data (user decision 2026-12-06): weight = SSGI's share of the volume's

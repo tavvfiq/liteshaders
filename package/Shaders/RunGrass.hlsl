@@ -1665,15 +1665,16 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Normal.xy = GBuffer::EncodeNormal(normalVS);
 	psout.Normal.zw = 0;
 
-	psout.Albedo = float4(albedo, 1);
-	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
 #			if defined(LS_ER_GRASS_LIGHT)
-	// 0.33.0: the root + vertex occlusion for the deferred composite's ER GI bounce (it multiplies by 1 - MASKS2.x); the
-	// ambient above already carries it, so the composite's SSGI AO division stays consistent
-	psout.Masks2 = float4(1.0 - erGrassOcclusion, 0, 0, 0);
+	// 0.33.0: the root + vertex occlusion travels in ALBEDO, as vertex AO does for Lighting (vertexColor): the deferred
+	// composite's ER GI bounce takes it, and its ambient rebuild (chroma x albedo, luma from MASKS.z, which carries it)
+	// then matches the ambient above
+	psout.Albedo = float4(albedo * erGrassOcclusion, 1);
 #			else
-	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
+	psout.Albedo = float4(albedo, 1);
 #			endif
+	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
+	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
 #		endif
 
 #		if !defined(RENDER_DEPTH)

@@ -1,5 +1,5 @@
 diff --git a/DeferredCompositeCS.hlsl b/DeferredCompositeCS.hlsl
-index c1e9d8d..d50941d 100644
+index c1e9d8d..2b67465 100644
 --- a/DeferredCompositeCS.hlsl
 +++ b/DeferredCompositeCS.hlsl
 @@ -134,6 +134,33 @@ void SampleLsSSGI(uint2 pixCoord, float3 normalWS, out float ao, out float3 il)
@@ -41,8 +41,8 @@ index c1e9d8d..d50941d 100644
  	float ssgiAo = 1.0;
  
 +#if defined(LS_ER_GI)
-+	// ER GI Volume bounce, once per deferred pixel: x albedo (the lobe weight the PS used, scene space), occluded like
-+	// the ambient: vertex AO (1 - MASKS2.x; normal grass stores its root occlusion there) and ER AO via the rig weight
++	// ER GI Volume bounce, once per deferred pixel: x albedo (the lobe weight the PS used, scene space; it already holds
++	// the vertex colour = vertex AO, and ER grass writes its root occlusion into it), occluded by ER AO via the rig weight
 +	const bool lsGIOwn = LsERGIComposite::Owns() && abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6;
 +	float3     lsGIAlbedo = 0.0;
 +	float      lsGIOcc = 1.0;
@@ -50,7 +50,7 @@ index c1e9d8d..d50941d 100644
 +	[branch] if (lsGIOwn)
 +	{
 +		lsGIAlbedo = LsERGIComposite::Sample(positionWS.xyz, normalWS) * albedo;
-+		lsGIOcc = (1.0 - Masks2Texture[dispatchID.xy].x) * lerp(1.0, LsERGIComposite::AOAt(dispatchID.xy), LiteParams::RigMisc.x);
++		lsGIOcc = lerp(1.0, LsERGIComposite::AOAt(dispatchID.xy, depth), LiteParams::RigMisc.x);
 +	}
 +#endif
 +
@@ -79,7 +79,7 @@ index c1e9d8d..d50941d 100644
  		diffuseColor = max(0.0, diffuseColor - directionalAmbientColor);
 +#	if defined(LS_ER_GI)
 +		[branch] if (lsGIOwn && LiteParams::GIParams.y > 0.0)  // ER GI "ambient replace": the bounce stands in for part of it
-+			directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, LsERGIComposite::AmbientScale(lsGIAlbedo, directionalAmbientColor));
++			directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, LsERGIComposite::AmbientScale(lsGIAlbedo * lsGIOcc, directionalAmbientColor));
 +#	endif
  		diffuseColor = ColorManagement::SceneColor::ScaleByLinear(diffuseColor, sqrt(multiBounceSSGIAo));
  		directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, multiBounceSSGIAo);
@@ -101,22 +101,24 @@ index c1e9d8d..d50941d 100644
  	}
  #elif defined(SSGI)
  	if (abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6 && SharedData::ssgiSettings.Enabled != 0) {
-@@ -342,6 +386,21 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
+@@ -342,6 +386,23 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
  	linDiffuseColor *= capsuleVisibility.x * capsuleVisibility.y;
  #endif
  
 +#if defined(LS_ER_GI)
 +	// ER GI without SSGI (not compiled in, or idle this frame): add the bounce; "ambient replace" removes that share
-+	// of the rebuilt ambient from kMAIN first
++	// of the rebuilt ambient from kMAIN first. In scene space, as the PS did (identity under Linear Lighting): without
++	// LL a linear-space add of a small bounce to a lit pixel all but vanishes after the gamma encode.
 +	[branch] if (lsGIOwn && !lsGIDone)
 +	{
++		float3 lsScene = ColorManagement::LinearToScene(linDiffuseColor);
 +		[branch] if (LiteParams::GIParams.y > 0.0)
 +		{
 +			const float3 lsAmbient = LsRebuildAmbient(normalWS, albedo, MasksTexture[dispatchID.xy].z, diffuseColor);
-+			const float  lsScale = LsERGIComposite::AmbientScale(lsGIAlbedo, lsAmbient);
-+			linDiffuseColor = max(0.0, linDiffuseColor - ColorManagement::SceneToLinear(lsAmbient) * (1.0 - lsScale));
++			const float  lsScale = LsERGIComposite::AmbientScale(lsGIAlbedo * lsGIOcc, lsAmbient);
++			lsScene = max(0.0, lsScene - lsAmbient + ColorManagement::SceneColor::ScaleByLinear(lsAmbient, lsScale));  // as the PS scaled it
 +		}
-+		linDiffuseColor += ColorManagement::SceneToLinear(lsGIAlbedo) * lsGIOcc;
++		linDiffuseColor = ColorManagement::SceneToLinear(lsScene + lsGIAlbedo * lsGIOcc);
 +	}
 +#endif
 +
@@ -148,7 +150,7 @@ index 4261939..83bfda2 100644
  #	endif
  
 diff --git a/RunGrass.hlsl b/RunGrass.hlsl
-index cb2e547..911f4c6 100644
+index cb2e547..ebb684b 100644
 --- a/RunGrass.hlsl
 +++ b/RunGrass.hlsl
 @@ -830,9 +830,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
@@ -199,17 +201,18 @@ index cb2e547..911f4c6 100644
  #				endif
  #			endif
  	directionalAmbientColor += ShadowSampling::GetCloudScatterLighting(cloudScatterColor, cloudScatter, normal);
-@@ -1655,7 +1667,13 @@ PS_OUTPUT main(PS_INPUT input)
+@@ -1653,7 +1665,14 @@ PS_OUTPUT main(PS_INPUT input)
+ 	psout.Normal.xy = GBuffer::EncodeNormal(normalVS);
+ 	psout.Normal.zw = 0;
  
- 	psout.Albedo = float4(albedo, 1);
- 	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
 +#			if defined(LS_ER_GRASS_LIGHT)
-+	// 0.33.0: the root + vertex occlusion for the deferred composite's ER GI bounce (it multiplies by 1 - MASKS2.x); the
-+	// ambient above already carries it, so the composite's SSGI AO division stays consistent
-+	psout.Masks2 = float4(1.0 - erGrassOcclusion, 0, 0, 0);
++	// 0.33.0: the root + vertex occlusion travels in ALBEDO, as vertex AO does for Lighting (vertexColor): the deferred
++	// composite's ER GI bounce takes it, and its ambient rebuild (chroma x albedo, luma from MASKS.z, which carries it)
++	// then matches the ambient above
++	psout.Albedo = float4(albedo * erGrassOcclusion, 1);
 +#			else
- 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
+ 	psout.Albedo = float4(albedo, 1);
 +#			endif
+ 	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
+ 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
  #		endif
- 
- #		if !defined(RENDER_DEPTH)

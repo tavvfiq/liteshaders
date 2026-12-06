@@ -253,8 +253,8 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 	float ssgiAo = 1.0;
 
 #if defined(LS_ER_GI)
-	// ER GI Volume bounce, once per deferred pixel: x albedo (the lobe weight the PS used, scene space), occluded like
-	// the ambient: vertex AO (1 - MASKS2.x; normal grass stores its root occlusion there) and ER AO via the rig weight
+	// ER GI Volume bounce, once per deferred pixel: x albedo (the lobe weight the PS used, scene space; it already holds
+	// the vertex colour = vertex AO, and ER grass writes its root occlusion into it), occluded by ER AO via the rig weight
 	const bool lsGIOwn = LsERGIComposite::Owns() && abs(depth - FrameBuffer::FarPlaneDepth()) > 1e-6;
 	float3     lsGIAlbedo = 0.0;
 	float      lsGIOcc = 1.0;
@@ -262,7 +262,7 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 	[branch] if (lsGIOwn)
 	{
 		lsGIAlbedo = LsERGIComposite::Sample(positionWS.xyz, normalWS) * albedo;
-		lsGIOcc = (1.0 - Masks2Texture[dispatchID.xy].x) * lerp(1.0, LsERGIComposite::AOAt(dispatchID.xy), LiteParams::RigMisc.x);
+		lsGIOcc = lerp(1.0, LsERGIComposite::AOAt(dispatchID.xy, depth), LiteParams::RigMisc.x);
 	}
 #endif
 
@@ -288,7 +288,7 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 		diffuseColor = max(0.0, diffuseColor - directionalAmbientColor);
 #	if defined(LS_ER_GI)
 		[branch] if (lsGIOwn && LiteParams::GIParams.y > 0.0)  // ER GI "ambient replace": the bounce stands in for part of it
-			directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, LsERGIComposite::AmbientScale(lsGIAlbedo, directionalAmbientColor));
+			directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, LsERGIComposite::AmbientScale(lsGIAlbedo * lsGIOcc, directionalAmbientColor));
 #	endif
 		diffuseColor = ColorManagement::SceneColor::ScaleByLinear(diffuseColor, sqrt(multiBounceSSGIAo));
 		directionalAmbientColor = ColorManagement::SceneColor::ScaleByLinear(directionalAmbientColor, multiBounceSSGIAo);
@@ -388,16 +388,18 @@ void SampleSSRTracedSpecular(uint2 pixCoord, out float3 specularRadiance, out fl
 
 #if defined(LS_ER_GI)
 	// ER GI without SSGI (not compiled in, or idle this frame): add the bounce; "ambient replace" removes that share
-	// of the rebuilt ambient from kMAIN first
+	// of the rebuilt ambient from kMAIN first. In scene space, as the PS did (identity under Linear Lighting): without
+	// LL a linear-space add of a small bounce to a lit pixel all but vanishes after the gamma encode.
 	[branch] if (lsGIOwn && !lsGIDone)
 	{
+		float3 lsScene = ColorManagement::LinearToScene(linDiffuseColor);
 		[branch] if (LiteParams::GIParams.y > 0.0)
 		{
 			const float3 lsAmbient = LsRebuildAmbient(normalWS, albedo, MasksTexture[dispatchID.xy].z, diffuseColor);
-			const float  lsScale = LsERGIComposite::AmbientScale(lsGIAlbedo, lsAmbient);
-			linDiffuseColor = max(0.0, linDiffuseColor - ColorManagement::SceneToLinear(lsAmbient) * (1.0 - lsScale));
+			const float  lsScale = LsERGIComposite::AmbientScale(lsGIAlbedo * lsGIOcc, lsAmbient);
+			lsScene = max(0.0, lsScene - lsAmbient + ColorManagement::SceneColor::ScaleByLinear(lsAmbient, lsScale));  // as the PS scaled it
 		}
-		linDiffuseColor += ColorManagement::SceneToLinear(lsGIAlbedo) * lsGIOcc;
+		linDiffuseColor = ColorManagement::SceneToLinear(lsScene + lsGIAlbedo * lsGIOcc);
 	}
 #endif
 
